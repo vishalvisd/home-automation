@@ -270,8 +270,11 @@ Later that evening the owner tried it on the Pi: the tab, live
 listening and a download all work, and he is satisfied. He then flashed
 module 2 (`esp32-mic-2f20`); it passed its trial, reached the Pi and
 shows two microphones. Both modules now run `mic-module-1`. He calls
-this the end of the first phase. Still open from the build order: the
-two router bindings of the modules can be given back (step 6).
+this the end of the first phase. The same evening he removed the two
+router bindings of the modules (step 6, so the build order is
+complete), and tried live listening from outside the home through the
+internet address: it works. Module 2's Wi-Fi is weak (about -77 dBm)
+but it has lost no sound; the owner is content with it as it is.
 
 | Decision | Reason |
 |---|---|

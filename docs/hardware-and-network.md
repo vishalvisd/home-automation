@@ -21,7 +21,7 @@ rebuilt.
 | Internet line | Basic unlimited 100 Mbps plan, no fixed public address; it can change at any time (owner). Checked from the Mac on 25 Nov 2026: a trace to the public address is passed on by the ZTE, which suggests the provider shares one address between customers. Not confirmed on the ZTE's own page. The line also has IPv6. |
 | Remote access | Tailscale Funnel on the Pi, machine name `visd-ha`, set up with `scripts/install_tailscale.sh` (see `SETUP_PI.md`). Public port 443 only: `/` goes to the page on :8000, `/api/ws` to go2rtc's video connection on :1984. `sudo tailscale funnel status` on the Pi shows the address. Key expiry for the Pi must be disabled on Tailscale's site. Installed on 25 Nov 2026 on the owner's existing Tailscale account. Measured that evening from the Mac through the relay: the page and the video connection work; go2rtc's own addresses (`/api/config`, `/api/streams`) answer 404; the four main streams arrived at 4.8 Mbit/s together against 5.2 directly at home, the four sub streams at 1.1 Mbit/s; video starts after about 2 seconds against under 1 at home. The owner then opened it on his phone on mobile data and it works, and he disabled key expiry for `visd-ha` on Tailscale's site (25 Nov 2026). The Android app with both addresses was tried by the owner on home Wi-Fi and on mobile data and opens on both (25 Nov 2026). |
 | Access points | D-Link DIR-615 at 192.168.1.7, TP-Link Deco at 192.168.1.14. Wi-Fi names as told by the owner on 28 Nov 2026: `visdgx5ghz_EXT` is the access point at 192.168.1.7 (no router binding); `visd2f_2.4ghz` is a TP-Link TL-WR841N at 192.168.1.9 (router binding, which the owner thinks is not needed). |
-| Router bindings | The ZTE holds 10 DHCP bindings and all 10 are used (owner, 28 Nov 2026). The Pi's binding is the one that must always stay. |
+| Router bindings | The ZTE holds 10 DHCP bindings. All 10 were used until 28 Nov 2026, when the owner removed the two of the microphone modules, so 8 are used. The Pi's binding is the one that must always stay. |
 | USB disk | Toshiba MQ01UBD100 1 TB 2.5", bus powered, ext4, label `cctv`. Mounted at `/mnt/cctv` only during batches. Parks with `hdparm -y`. SMART needs `-d sat,16`. `hdparm -C` lies on this enclosure; use `smartctl -d sat,16 -n standby -i`. |
 | Relay board, watering | See `README.md`. The camera power relay (IN3) exists but the current cameras are powered separately. |
 
@@ -171,8 +171,8 @@ password is written here or anywhere in the repository.
 | Board | ESP32-WROOM-32, 30-pin DevKit V1 | A newer 30-pin ESP32 dev board |
 | Microphone | G-SENSE ICS-43434, one microphone | G-SENSE ICS-43434 2CH, two microphones mixed into one |
 | Wi-Fi | `visdgx5ghz_EXT` | `visdgx5ghz_EXT` |
-| Address on 28 Nov 2026 | 192.168.1.13, router binding | 192.168.1.166, router binding |
-| Firmware on 28 Nov 2026 | `mic-module-1` (from `firmware/mic_module`), flashed that evening | trial `mic-wifi-3` |
+| Address | No router binding since 28 Nov 2026; whatever the router gives it. It was 192.168.1.13 that day | No router binding since 28 Nov 2026. It was 192.168.1.166 that day |
+| Firmware on 28 Nov 2026 | `mic-module-1` (from `firmware/mic_module`), flashed that evening | `mic-module-1`, flashed that evening |
 | Installed | 21 Nov 2026 | 28 Nov 2026 |
 
 Wiring, the same on every module: microphone VDD to 3V3, GND to GND,
@@ -180,11 +180,13 @@ SCK to GPIO 14, WS to GPIO 15, SD to GPIO 32 (and L/R to GND on the
 one-microphone board). The blue LED on GPIO 2 is steady when Wi-Fi is
 connected.
 
-The trial firmware waits for a listener on its own port 3333, which is
-why each module has a router binding today. The new firmware calls the
-Pi instead, at 192.168.1.31 port 3334, so a module needs no fixed
-address. When both modules run it, their two bindings can be given
-back (step 6 of the build order).
+The firmware calls the Pi, at 192.168.1.31 port 3334, so a module needs
+no fixed address and has no router binding. (The trial firmware waited
+for a listener on its own port 3333, which is why both modules had a
+binding until 28 Nov 2026.) To find a module's present address, for its
+log on port 23 or an update over Wi-Fi: Arduino IDE lists it by name
+under the network ports, and the router's client list shows it by its
+name.
 
 Known hardware faults, from the trial:
 
