@@ -216,6 +216,10 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - Green, amber and red are used only where they signal a state
   (recording, a warning, an error, the router kill switch, Relay ON).
   Do not bring in other colours.
+- The one exception is the credit line pinned to the bottom of the
+  window (`.credit` in `frontend/src/index.css`): blue, a script font,
+  no background, always on screen. That is the owner's wish; do not
+  restyle it to match the page, move it into the page, or remove it.
 
 ## Live view
 

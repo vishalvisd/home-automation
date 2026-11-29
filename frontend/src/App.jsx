@@ -60,7 +60,7 @@ export default function App() {
 
   return (
     <main className="min-h-screen bg-ivory text-slate-950">
-      <div className="mx-auto max-w-7xl px-5 py-4 sm:px-8 lg:py-6">
+      <div className="mx-auto max-w-7xl px-5 pb-14 pt-4 sm:px-8 lg:pt-6">
         <SystemBanner />
 
         <nav
@@ -112,6 +112,10 @@ export default function App() {
               />
             ))}
           </section>
+
+          <p className="mt-6 text-center text-xs text-slate-500">
+            Relay state is intentionally not persisted or inferred.
+          </p>
         </div>
 
         <div
@@ -184,13 +188,16 @@ export default function App() {
           <PublicIpPanel active={activeTab === "publicip"} />
         </div>
 
-        <footer className="mt-8 text-center text-xs text-slate-500">
-          <p>Relay state is intentionally not persisted or inferred.</p>
-
-          <p className="mt-2 font-medium text-slate-600">
-            Designed and developed by Vishal Daga. All rights reserved.
-          </p>
-        </footer>
+        {/*
+          The credit line. Always on screen: pinned to the bottom of the
+          window, with no background, and it lets clicks through. Its
+          look (blue, a script font) is in index.css, on purpose unlike
+          the rest of the page.
+        */}
+        <p className="credit">
+          Designed and developed by <strong>Vishal Daga</strong>. All
+          rights reserved.
+        </p>
       </div>
     </main>
   );

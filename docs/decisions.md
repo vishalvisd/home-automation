@@ -278,8 +278,18 @@ address. Not yet seen on the Pi.
 | Borders, inner panels and quiet chips are light tints of the brown, not a third colour | To keep to the two colours |
 | The video area in Live View stays black | It is the picture's own backdrop |
 
-The foot of the page, under every tab, says "Designed and developed by
-Vishal Daga. All rights reserved." (owner, 29 Nov 2026).
+The credit line "Designed and developed by Vishal Daga. All rights
+reserved." (owner, 29 Nov 2026) is pinned to the bottom of the window,
+so it is on screen on every tab without scrolling. By his choice it
+looks unlike the rest of the page: blue, in a script font, his name in
+bold, no background, small. The fonts are ones the devices already
+have, so its shape differs a little between a Mac, Windows and a phone;
+nothing is loaded from outside. It is the one place where blue is used.
+Accepted with it: having no background, it lies over whatever scrolls
+under it; a soft ivory halo keeps it readable.
+
+"Relay state is intentionally not persisted or inferred." is now part
+of the Relay Controls tab, not of every tab's foot.
 
 It changes the look only; no function is touched. The downloader on
 the Mac and the Android app's own address screen keep their colours.

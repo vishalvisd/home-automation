@@ -44,3 +44,50 @@ body {
 button {
   font: inherit;
 }
+
+/*
+  The credit line at the bottom of the window. By the owner's choice it
+  looks unlike the rest of the page: blue, in a script font, with his
+  name in bold. It is always on screen and has no background; the soft
+  ivory glow behind the letters keeps it readable over whatever scrolls
+  under it. The fonts are ones the devices already have (Mac and
+  iPhone, Windows, Android), so nothing is loaded from outside.
+*/
+.credit {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0.3rem;
+  z-index: 40;
+  margin: 0;
+  padding: 0 0.75rem;
+  text-align: center;
+  pointer-events: none;
+
+  font-family:
+    "Snell Roundhand",
+    "Segoe Script",
+    "Dancing Script",
+    "Brush Script MT",
+    cursive;
+  /* One line on every screen: it shrinks with a narrow phone. */
+  font-size: min(1.25rem, 3.7vw);
+  white-space: nowrap;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: #1d4ed8;
+  /* A halo, not a box: several soft layers of the page's ivory. */
+  text-shadow:
+    0 0 2px #faf3eb,
+    0 0 2px #faf3eb,
+    0 0 4px #faf3eb,
+    0 0 4px #faf3eb,
+    0 0 7px #faf3eb,
+    0 0 7px #faf3eb,
+    0 0 11px #faf3eb,
+    0 0 11px #faf3eb;
+}
+
+.credit strong {
+  font-weight: 700;
+}
