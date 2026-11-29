@@ -147,6 +147,30 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - Setup is `scripts/install_archive.sh` (fstab `noauto,user`, sudoers
   for park and SMART, persistent journal).
 
+## Recordings tab rules that are deliberate
+
+- The Recordings tab downloads a stretch of one camera as one file,
+  from the disk copy or the cloud copy (`ClipDownloadService`,
+  addresses under `/api/cameras/recordings`). It is for short
+  stretches; the Mac downloader stays for anything longer.
+- The join is `clip_join.py`: it merges the clips' MP4 indexes and
+  sends the pictures and sound as stored. No ffmpeg, nothing
+  converted, nothing written on the Pi. Do not replace it with an
+  ffmpeg join or a join in the browser without the owner asking; both
+  were weighed on 29 Nov 2026.
+- The limit is the owner's: `recordings_limit_minutes` of video within
+  `recordings_limit_window_minutes` over all downloads together, one
+  download at a time. It lives in memory only.
+- A download from the disk copy keeps the disk awake only while it
+  runs (`ArchiveService.stay_awake`). Never leave the disk spinning
+  for the tab's sake.
+- The cloud copy is read through the Pi from every Backblaze account
+  (`CloudClipSource`), and is passed on without being stored.
+- No passphrase on these addresses, by the owner's choice (29 Nov
+  2026). Do not add one, and do not lecture him about it.
+- `tests/check_recordings.py` checks all of it on the Mac with made-up
+  clips, a pretend disk and a pretend Backblaze; it needs ffmpeg.
+
 ## Live view
 
 - Browser live view is served by go2rtc, a separate systemd service on
@@ -248,6 +272,8 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 A separate local app, not run on the Pi: Python FastAPI + b2sdk backend and a
 React UI, started with `uv run visdcam-downloader` from `downloader/`. It
 browses, downloads, joins and time-lapses the clips the Pi uploads. It
+stays for long stretches and time-lapse; short stretches can also be
+downloaded from the Pi page's Recordings tab. It
 gets the Backblaze account list from the Pi and searches every account.
 It has its own `pyproject.toml`, `.venv`, `frontend/` and gitignored
 `runtime/`. See `downloader/README.md`. Clip names carry the clip END time.
@@ -274,7 +300,8 @@ src/home_automation/
   config/     pydantic settings models and static hardware config
   services/   long-lived services (relays, watering, cameras, upload,
               room microphones)
-frontend/src/ React UI (tabs: relays, cameras, watering, automations)
+frontend/src/ React UI (tabs: relays, cameras, live view, recordings,
+              watering, microphones, automations)
 scripts/      Pi setup and update scripts, go2rtc install, LAN camera finder
 automation_templates/  default standalone automation scripts
 downloader/   local Mac/Windows app for the uploaded clips (own venv and UI)

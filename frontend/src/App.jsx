@@ -10,6 +10,7 @@ import AutomationsPanel from "./components/AutomationsPanel";
 import CameraPanel from "./components/CameraPanel";
 import LiveViewPanel from "./components/LiveViewPanel";
 import MicPanel from "./components/MicPanel";
+import RecordingsPanel from "./components/RecordingsPanel";
 import RelayCard from "./components/RelayCard";
 import WateringPanel from "./components/WateringPanel";
 import { RELAYS } from "./config/relays";
@@ -27,6 +28,10 @@ const TABS = [
   {
     key: "live",
     label: "Live View",
+  },
+  {
+    key: "recordings",
+    label: "Recordings",
   },
   {
     key: "watering",
@@ -202,6 +207,16 @@ export default function App() {
           }
         >
           <LiveViewPanel active={activeTab === "live"} />
+        </div>
+
+        <div
+          className={
+            activeTab === "recordings"
+              ? "block"
+              : "hidden"
+          }
+        >
+          <RecordingsPanel active={activeTab === "recordings"} />
         </div>
 
         <div

@@ -1087,6 +1087,76 @@ GET  /api/cameras/archive/cameras, /days?camera=, /clips?camera=&day=, /file?key
                                   parked again 3 minutes after the last request,
                                   and a batch never parks it while browsing.
 
+Recordings tab: downloads in the page
+
+The Recordings tab downloads a stretch of one camera as one video file,
+from any browser that can open the page, at home or through the
+internet address. It is for short stretches; the downloader on the Mac
+(downloader/) stays for anything longer and for time-lapse.
+
+The source is chosen in the tab: the disk copy (full quality, read from
+the USB disk) or the cloud copy (small, fetched back from Backblaze by
+the Pi and passed on; every account is asked, as a day may lie in any
+of them). Nothing is kept on the Pi.
+
+The join (clip_join.py). An MP4 clip is a small index followed by the
+pictures and sound. The Pi reads only the index at the front of each
+clip (25 to 70 KB), writes one index for the whole stretch, and then
+sends the clips' pictures and sound exactly as they are stored. There
+is no ffmpeg and nothing is converted, so a download costs the Pi
+reading and sending, no more. The result is a normal MP4, and its size
+is known before the first byte is sent, so the browser shows real
+progress. Tried on 29 Nov 2026 on real clips of cam1, cam3 and cam4:
+the same pictures, sound and times as ffmpeg's own join, and the owner
+played the files in QuickTime and VLC.
+
+Which clips. A clip's name carries the moment it was finished, so it
+covers the segment_seconds before that. Every clip that overlaps the
+stretch is taken whole: the file may start up to one clip earlier and
+end up to one clip later than asked. Time nothing was recorded in is
+left out. A clip cut short (no index) is left out and logged. The old
+.ts clips of the ESP32 cameras are put one after the other; .ts and
+.mp4 together are refused. All times are Asia/Kolkata, wherever the
+browser is.
+
+The limit (ClipDownloadService). All downloads from the page together
+may ask for at most recordings_limit_minutes of video (60) within
+recordings_limit_window_minutes (15), and one download runs at a time.
+Both figures are settings in the CCTV tab. What was downloaded is
+remembered in memory only; a backend restart starts the count again. A
+download that breaks off still counts.
+
+The disk is kept awake while a download reads from it (stay_awake in
+ArchiveService) and is parked a few minutes afterwards as after any
+browsing.
+
+Not in it: the newest disk-copy clips, up to about half an hour, are
+still waiting in RAM and are not offered from the disk copy (the cloud
+copy has them). A download cannot be continued after it breaks off.
+Playing a single clip in the page is not built yet. In the Android app
+a download does nothing, because the app is a plain window onto the
+page; use the phone's browser.
+
+There is no passphrase on these addresses, by the owner's choice.
+
+GET  /api/cameras/recordings/status    cameras, which sources can be read,
+                                       the limit, the running download
+GET  /api/cameras/recordings/clips?source=&camera=&day=
+                                       the clips of a day (the disk copy
+                                       wakes the disk)
+GET  /api/cameras/recordings/check?source=&camera=&start=&minutes=
+                                       what a download would hold and
+                                       whether it may start now
+GET  /api/cameras/recordings/download?source=&camera=&start=&minutes=
+                                       the joined file
+
+source is disk or cloud; start is like 2026-11-28T14:00.
+
+tests/check_recordings.py checks all of this on the Mac with clips made
+by ffmpeg, a pretend disk and a pretend Backblaze, in about half a
+minute. With --serve it is a stand-in backend for trying the tab in a
+browser.
+
 Live view in the browser (go2rtc)
 
 Browsers cannot play RTSP. The Live View tab uses go2rtc, a separate
@@ -1129,7 +1199,8 @@ Opening the page on a chosen tab, and the Android app
 
 The page starts on Relay Controls. An address that ends in "?tab=" and a
 tab key starts it on that tab instead: http://<pi>:8000/?tab=live opens
-Live View. The keys are relays, cameras, live, watering, mics and automations;
+Live View. The keys are relays, cameras, live, recordings, watering, mics
+and automations;
 any other value is ignored.
 
 The android/ folder holds a small Android app, visd-HA, that shows this
@@ -1155,6 +1226,10 @@ GET  /api/cameras/archive/cameras
 GET  /api/cameras/archive/days
 GET  /api/cameras/archive/clips
 GET  /api/cameras/archive/file
+GET  /api/cameras/recordings/status
+GET  /api/cameras/recordings/clips
+GET  /api/cameras/recordings/check
+GET  /api/cameras/recordings/download
 GET  /api/cameras/live
 POST /api/cameras/live/sync
 
@@ -1416,6 +1491,10 @@ GET  /api/cameras/archive/cameras
 GET  /api/cameras/archive/days
 GET  /api/cameras/archive/clips
 GET  /api/cameras/archive/file
+GET  /api/cameras/recordings/status
+GET  /api/cameras/recordings/clips
+GET  /api/cameras/recordings/check
+GET  /api/cameras/recordings/download
 GET  /api/cameras/live
 POST /api/cameras/live/sync
 

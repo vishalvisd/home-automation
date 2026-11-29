@@ -121,6 +121,52 @@ buttons, and three of them end by themselves.
 - Offers Cloud or Pi disk as the source; no automatic preference.
 - No local archive feature (cloud download costs; never wanted).
 
+### Camera downloader in the Pi page (built 29 Nov 2026)
+
+The owner wants to download camera recordings from the Pi's own page,
+from any computer anywhere, without starting the Mac app. It is the
+Recordings tab. Background is in `docs/pi-downloader-context.md`.
+
+| Decision | Reason |
+|---|---|
+| A download from the Pi page is limited: 60 minutes of video in every 15 minutes, over all downloads together, and one download at a time (owner, 29 Nov 2026: "like 1 hour video per 15 minute") | Long downloads from outside are limited by the internet line and by Tailscale's own speed limits, and they keep the disk awake. A day of cam4 is about 22 GB. Counting all downloads together lets four cameras be fetched for 15 minutes each. Both figures are settings in the CCTV tab |
+| The Mac app stays for anything longer and for time-lapse, used on the home network as today (29 Nov 2026) | It replaces the earlier wish to retire the Mac app |
+| The join runs on the Pi, by merging the clips' indexes, without ffmpeg (29 Nov 2026) | The Pi reads every byte from the disk and sends it whichever side joins, so joining in the browser would not spare the Pi. This way gives a normal MP4 in any browser, at the home address too, with the file size known before the download starts |
+| No passphrase on the recordings, for now (owner, 29 Nov 2026) | His choice. The addresses that list and serve disk clips were open before as well |
+| The tab is called "Recordings" (owner, 29 Nov 2026) | |
+| The cloud copy is a source in the same tab, read through the Pi (29 Nov 2026) | The owner asked for it in the same go. A browser cannot read the buckets without the keys. The cloud copy is small (43 to 125 MB an hour per camera), so passing it through the home line is acceptable |
+| The file from the cloud copy has `_cloud` in its name | So the small copy is not mistaken for the full one. Added by the assistant |
+| The limit is remembered in memory only; a download that breaks off still counts | Like the pauses: simple, and a restart clears it |
+
+Tried on the Mac on 29 Nov 2026 with real clips fetched from the Pi's
+disk: 4 clips of cam1, 5 of cam3 (with a recorder restart in between)
+and 3 of cam4. Each joined file holds exactly the same pictures and
+sound, with the same times, as ffmpeg's join of the same clips; Apple's
+own reader opens them and copies every picture; a clip cut short is
+left out and named. Reading the indexes of one hour (20 clips) took
+0.05 seconds on the Mac. The owner played the three files in QuickTime
+and VLC the same day: they play fine.
+
+The whole of it (addresses, limit, both sources, the tab) was then
+written and checked on the Mac with made-up clips, a pretend disk and a
+pretend Backblaze (`tests/check_recordings.py`), and the tab was tried
+in a browser against that stand-in. Not tried yet, all of it for the
+owner on the Pi: a download from the real disk and from real Backblaze
+accounts, the same from outside the home, the Pi's load and the disk's
+rest while a download runs, a file over 4 GB (the limit never reaches
+it), and a stretch in which a camera's settings changed.
+
+Known and left as it is for now:
+
+- The newest disk-copy clips, up to about half an hour, are still
+  waiting in RAM and are not offered from the disk copy. The cloud copy
+  has them. (The Mac app has the same gap.)
+- A download that breaks off cannot be continued; it is started again.
+- Playing a single clip in the page is not built.
+- In the Android app a download does nothing: the app is a plain window
+  onto the page and has no way to save a file. The phone's browser
+  works.
+
 ## Access and testing
 
 | Decision | Reason |

@@ -32,6 +32,9 @@ from home_automation.services.backblaze_credentials_service import (
 )
 from home_automation.services.live_view_service import LiveViewService
 from home_automation.services.archive_service import ArchiveService
+from home_automation.services.clip_download_service import (
+    ClipDownloadService,
+)
 from home_automation.services.cloud_rotation_service import (
     CloudRotationService,
 )
@@ -119,6 +122,12 @@ def get_archive_service(
     request: Request,
 ) -> ArchiveService:
     return request.app.state.archive_service
+
+
+def get_clip_download_service(
+    request: Request,
+) -> ClipDownloadService:
+    return request.app.state.clip_download_service
 
 
 def get_router_restart_service(

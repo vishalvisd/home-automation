@@ -10,6 +10,7 @@ from home_automation.api.routes import (
     cameras,
     health,
     mics,
+    recordings,
     relays,
     watering,
 )
@@ -36,6 +37,10 @@ from home_automation.config.application import (
 )
 from home_automation.config.logging import configure_logging
 from home_automation.services.archive_service import ArchiveService
+from home_automation.services.clip_download_service import (
+    ClipDownloadService,
+)
+from home_automation.services.cloud_clip_source import CloudClipSource
 from home_automation.services.disk_activity_log import DiskActivityLog
 from home_automation.services.automation_passphrase_service import (
     AutomationPassphraseService,
@@ -170,6 +175,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         DiskActivityLog(DISK_ACTIVITY_LOG_FILE),
     )
 
+    # Downloads from the Recordings tab: reads the disk copy and the
+    # cloud copy, changes neither.
+    clip_download_service = ClipDownloadService(
+        camera_settings_service,
+        archive_service,
+        CloudClipSource(backblaze_credentials_service),
+    )
+
     camera_recorder_service = CameraRecorderService(
         camera_settings_service,
         camera_upload_service,
@@ -199,6 +212,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.camera_recorder_service = camera_recorder_service
     app.state.camera_upload_service = camera_upload_service
     app.state.archive_service = archive_service
+    app.state.clip_download_service = clip_download_service
     app.state.camera_preset_service = camera_preset_service
     app.state.backblaze_credentials_service = backblaze_credentials_service
     app.state.cloud_rotation_service = cloud_rotation_service
@@ -330,6 +344,7 @@ def create_app() -> FastAPI:
     application.include_router(watering.router)
     application.include_router(automations.router)
     application.include_router(cameras.router)
+    application.include_router(recordings.router)
     application.include_router(mics.router)
     # Mount the compiled React application last so API routes and
     # FastAPI documentation routes continue to take precedence.

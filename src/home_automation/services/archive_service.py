@@ -286,6 +286,19 @@ class ArchiveService:
 
         return path
 
+    def stay_awake(self) -> None:
+        """
+        Called again and again while a download reads clips from the
+        disk, so the disk is not parked under it. The disk is parked as
+        usual a few minutes after the last call.
+        """
+
+        with self._lock:
+            self._browse_until = max(
+                self._browse_until,
+                monotonic() + BROWSE_IDLE_SECONDS,
+            )
+
     def _park_if_browse_idle(self) -> None:
         settings = self._settings_service.get()
         archive_root = Path(settings.archive_directory)

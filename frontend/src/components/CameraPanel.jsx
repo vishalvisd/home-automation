@@ -1006,6 +1006,26 @@ export default function CameraPanel() {
               updateSetting("upload_pause_buffer_mb", value)
             }
           />
+
+          <NumberSetting
+            label="Recordings tab: all downloads together may ask for"
+            value={settings.recordings_limit_minutes}
+            suffix="minutes of video"
+            min={1}
+            onChange={(value) =>
+              updateSetting("recordings_limit_minutes", value)
+            }
+          />
+
+          <NumberSetting
+            label="Recordings tab: that much in every"
+            value={settings.recordings_limit_window_minutes}
+            suffix="minutes"
+            min={1}
+            onChange={(value) =>
+              updateSetting("recordings_limit_window_minutes", value)
+            }
+          />
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-3">
