@@ -278,6 +278,9 @@ address. Not yet seen on the Pi.
 | Borders, inner panels and quiet chips are light tints of the brown, not a third colour | To keep to the two colours |
 | The video area in Live View stays black | It is the picture's own backdrop |
 
+The foot of the page, under every tab, says "Designed and developed by
+Vishal Daga. All rights reserved." (owner, 29 Nov 2026).
+
 It changes the look only; no function is touched. The downloader on
 the Mac and the Android app's own address screen keep their colours.
 
