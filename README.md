@@ -1205,6 +1205,39 @@ Every camera starts with the sound off whenever Live View opens. The
 speaker button on a video turns its sound on; that lasts until the tab,
 the Main / Sub switch or the ticked cameras change.
 
+The banner: the Pi's own readings
+
+The dark banner at the top of the page shows the Pi's state on every
+tab, in small figures with icons; each one explains itself when the
+mouse rests on it:
+
+processor use of all four cores, temperature, free memory, how full the
+RAM disk is (where the clips wait; when it is full, clips are dropped),
+network speed up and down, the USB disk (parked or awake, and its read
+and write speed while awake), cameras recording (like 4/4; a camera
+counts when both its recorders are connected), cloud uploads waiting
+and failed, low voltage or slowing down from heat (now or at any time
+since the Pi started), free space on the system pen drive, and how long
+the Pi and the backend have been running. A second line gives the
+processor use by program (backend, recorders, Tailscale, live view,
+other) as a share of one core.
+
+It is read on demand (SystemStatusService). An open page asks every 3
+seconds, and only while it is the tab in front; the backend then reads
+counters the Pi keeps anyway under /proc and /sys and answers. Nothing
+runs when no page asks: no thread, no timer, nothing written. Speeds
+and processor use are worked out between two answers. A reading this Pi
+cannot give is left out and the others still come. Looking for the
+programs' processes is done once in 30 seconds; in between only those
+few are read.
+
+GET /api/system/status   all the readings, as JSON. It can be asked by
+                         anything, not only the page.
+
+tests/check_system_status.py checks it on the Mac with a pretend /proc
+and /sys; with --serve it is a stand-in backend whose figures move, for
+looking at the banner in a browser.
+
 Opening the page on a chosen tab, and the Android app
 
 The page starts on Relay Controls. An address that ends in "?tab=" and a
@@ -1452,6 +1485,10 @@ and deploy it through Git to the Raspberry Pi.
 FastAPI serves frontend/dist directly. No Node.js process is required on the Pi.
 
 API summary
+
+System
+
+GET  /api/system/status
 
 Health
 

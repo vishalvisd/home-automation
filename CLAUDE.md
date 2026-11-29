@@ -172,6 +172,20 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - `tests/check_recordings.py` checks all of it on the Mac with made-up
   clips, a pretend disk and a pretend Backblaze; it needs ffmpeg.
 
+## Banner readings that are deliberate
+
+- The banner at the top of the page shows the Pi's own readings
+  (`SystemStatusService`, `GET /api/system/status`, `SystemBanner.jsx`).
+- On demand only, by the owner's condition: the Pi reads its counters
+  when a page asks and at no other time. Never add a thread, a timer
+  or a log file for it, and never write the readings anywhere.
+- Every reading stands alone: one that cannot be had is left out and
+  must never fail the address or the banner.
+- Keep the banner small: icons and small figures, by the owner's
+  choice. New readings go in the same style.
+- `tests/check_system_status.py` checks it on the Mac with a pretend
+  `/proc` and `/sys`.
+
 ## Live view
 
 - Browser live view is served by go2rtc, a separate systemd service on

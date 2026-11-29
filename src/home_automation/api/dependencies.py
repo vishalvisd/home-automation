@@ -45,6 +45,7 @@ from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
 from home_automation.services.passphrase_service import PassphraseService
+from home_automation.services.system_status_service import SystemStatusService
 
 
 def get_relay_manager(request: Request) -> RelayManager:
@@ -128,6 +129,12 @@ def get_clip_download_service(
     request: Request,
 ) -> ClipDownloadService:
     return request.app.state.clip_download_service
+
+
+def get_system_status_service(
+    request: Request,
+) -> SystemStatusService:
+    return request.app.state.system_status_service
 
 
 def get_router_restart_service(

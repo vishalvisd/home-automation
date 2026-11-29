@@ -223,6 +223,27 @@ The "No login" row under Access and testing describes the Pi before the
 install script has been run. Once it has, the page is reachable from the
 internet without a login, by the owner's choice above.
 
+## The Pi's readings in the banner (29 Nov 2026)
+
+The owner wanted to know what a download from the Recordings tab costs
+the Pi, and from that came a standing display: the Pi's own state in
+the banner at the top of the page, visible on every tab.
+
+| Decision | Reason |
+|---|---|
+| The readings are in the top banner, on every tab | Owner's idea, instead of a measuring script used once |
+| They are read on demand only: when an open page asks, never by themselves | The owner's condition: nothing more may run around the clock on the Pi. With no page open it costs nothing |
+| Thirteen readings: processor, temperature, free memory, network up and down, USB disk awake or parked; and RAM disk fill, low voltage or heat warning, cameras recording, processor by program, USB disk read and write speed, uploads waiting and failed, running since, free space on the system pen drive | The first five and the eight proposed after them; the owner took all |
+| Small figures with icons, no big labels. "Terrace Control" is small; the description, the large icon and the "check backend" button are gone | Owner's direction, to make room |
+| An open page asks every 3 seconds, and not while it is in the background | Often enough to watch a download, and a forgotten tab costs nothing |
+| The address `GET /api/system/status` has no passphrase | Like the rest of the page. It tells nothing of what the cameras see |
+
+Checked on the Mac with a pretend `/proc` and `/sys`
+(`tests/check_system_status.py`), and the banner was looked at in a
+browser against a stand-in. Not known until it runs on the Pi: whether
+this Pi's system offers the low-voltage reading (it is left out if
+not), and what one answer costs there (0.4 ms on the Mac).
+
 ## Android app (23 Nov 2026)
 
 The owner wants one tap on the phone to show the four cameras, without

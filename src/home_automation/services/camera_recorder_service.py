@@ -834,6 +834,62 @@ class CameraRecorderService:
             "cameras": camera_statuses,
         }
 
+    def health(self) -> dict:
+        """
+        A light summary for the banner of the page: how many cameras
+        are recording. A camera counts when every one of its recorders
+        (cloud copy, and disk copy if it has one) is running with its
+        stream connected. No hourly tables, so it is cheap to ask
+        often.
+        """
+
+        settings = self._settings_service.get()
+        cameras = 0
+        recording = 0
+        recorders = 0
+        recorders_ok = 0
+        problems: list[str] = []
+
+        with self._lock:
+            desired_running = self._desired_running
+            stopped_until = (
+                self._resume_at_wall.isoformat(timespec="seconds")
+                if self._resume_at_wall is not None
+                else None
+            )
+
+            for camera in settings.cameras:
+                if not camera.enabled:
+                    continue
+
+                cameras += 1
+                all_ok = True
+
+                for role in self._roles_for(camera, settings):
+                    slot = self._slot_status(camera, role)
+                    recorders += 1
+
+                    if slot.get("running") and slot.get("stream_connected"):
+                        recorders_ok += 1
+                    else:
+                        all_ok = False
+                        copy = "disk copy" if role == "archive" else "cloud copy"
+                        problems.append(f"{camera.key} {copy}")
+
+                if all_ok:
+                    recording += 1
+
+        return {
+            "total": cameras,
+            "recording": recording,
+            "recorders": recorders,
+            "recorders_ok": recorders_ok,
+            "problems": problems,
+            # False when recording was stopped on purpose.
+            "wanted": desired_running,
+            "stopped_until": stopped_until,
+        }
+
     def _slot_status(self, camera: CameraConfig, role: str) -> dict:
         key = self._slot_key(camera, role)
         recorder = self._recorders.get(key)

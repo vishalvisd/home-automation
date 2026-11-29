@@ -12,6 +12,7 @@ from home_automation.api.routes import (
     mics,
     recordings,
     relays,
+    system,
     watering,
 )
 from home_automation.config.application import (
@@ -66,6 +67,7 @@ from home_automation.services.recording_stats_service import (
     RecordingStatsService,
 )
 from home_automation.services.relay_manager import RelayManager
+from home_automation.services.system_status_service import SystemStatusService
 from home_automation.services.router_restart_service import (
     RouterRestartService,
 )
@@ -190,6 +192,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         recording_stats_service,
     )
 
+    # The Pi's own readings for the banner. It only reads, and only
+    # when a page asks.
+    system_status_service = SystemStatusService(
+        camera_settings_service,
+        camera_recorder_service,
+        camera_upload_service,
+        archive_service,
+    )
+
     camera_preset_service = CameraPresetService(
         camera_settings_service,
         CAMERA_PRESET_STATE_FILE,
@@ -213,6 +224,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.camera_upload_service = camera_upload_service
     app.state.archive_service = archive_service
     app.state.clip_download_service = clip_download_service
+    app.state.system_status_service = system_status_service
     app.state.camera_preset_service = camera_preset_service
     app.state.backblaze_credentials_service = backblaze_credentials_service
     app.state.cloud_rotation_service = cloud_rotation_service
@@ -345,6 +357,7 @@ def create_app() -> FastAPI:
     application.include_router(automations.router)
     application.include_router(cameras.router)
     application.include_router(recordings.router)
+    application.include_router(system.router)
     application.include_router(mics.router)
     # Mount the compiled React application last so API routes and
     # FastAPI documentation routes continue to take precedence.
