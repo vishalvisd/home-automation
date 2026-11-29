@@ -492,9 +492,13 @@ def run_checks() -> None:
         check("status lists the cameras", [c["key"] for c in status["cameras"]] == ["cam1", "cam3"])
         check("both sources can be read",
               status["sources"]["disk"]["available"] and status["sources"]["cloud"]["available"])
-        check("the limit is 60 minutes of video in 15 minutes, nothing used",
-              status["limit"]["minutes"] == 60 and status["limit"]["window_minutes"] == 15
-              and status["limit"]["left_minutes"] == 60)
+        check("the limit is 60 minutes of video in 15 minutes for each source, nothing used",
+              all(
+                  status["limits"][source]["minutes"] == 60
+                  and status["limits"][source]["window_minutes"] == 15
+                  and status["limits"][source]["left_minutes"] == 60
+                  for source in ("disk", "cloud")
+              ))
 
         code, clips = get_json("/clips?source=disk&camera=cam1&day=2026-11-28")
         check("disk: the day's clips are listed", code == 200 and len(clips) == 44, f"{len(clips)} clips")
@@ -540,7 +544,8 @@ def run_checks() -> None:
         code, status = get_json("/status")
         check("afterwards: the download is noted as complete and 15 minutes are used",
               status["download"] is None and status["last_download"]["complete"]
-              and status["limit"]["used_minutes"] == 15)
+              and status["limits"]["disk"]["used_minutes"] == 15
+              and status["limits"]["cloud"]["used_minutes"] == 0)
 
         # --- the same stretch from the cloud --------------------------
         PretendBackblaze.requests = 0
@@ -559,10 +564,18 @@ def run_checks() -> None:
               code == 200 and code2 == 200 and night_disk == night_cloud and len(night_disk) > 0)
 
         # --- the limit --------------------------------------------------
-        # 20 + 20 minutes are used and the clock of this check has not
-        # moved, so 30 more do not fit in 60.
-        code, refused = get_json("/download?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=30")
+        # 20 minutes are used of each source and the clock of this check
+        # has not moved, so 45 more from the disk do not fit in 60.
+        code, refused = get_json("/download?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=45")
         check("the limit refuses what no longer fits", code == 429, refused["detail"])
+
+        get("/download?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=40")
+        code, status = get_json("/status")
+        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=40")
+        check("the disk copy and the cloud copy are counted separately",
+              status["limits"]["disk"]["left_minutes"] == 0
+              and status["limits"]["cloud"]["left_minutes"] == 40
+              and found["allowed"])
 
         backend.forget_downloads()
         code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=45")
@@ -576,6 +589,8 @@ def run_checks() -> None:
         backend.now += 10 * 60
         get("/download?source=disk&camera=cam3&start=2026-11-28T14:00&minutes=10")
         code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=30")
+        code, other = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=60")
+        check("meanwhile the cloud copy is free in full", other["allowed"])
         check("the wait is until enough earlier downloads stop counting",
               not found["allowed"] and 4 * 60 <= found["wait_seconds"] <= 5 * 60,
               f"{found['wait_seconds']} s: {found['reason']}")

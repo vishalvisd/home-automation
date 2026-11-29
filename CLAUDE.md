@@ -159,8 +159,9 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   ffmpeg join or a join in the browser without the owner asking; both
   were weighed on 29 Nov 2026.
 - The limit is the owner's: `recordings_limit_minutes` of video within
-  `recordings_limit_window_minutes` over all downloads together, one
-  download at a time. It lives in memory only.
+  `recordings_limit_window_minutes`, counted separately for the disk
+  copy and for the cloud copy, one download at a time. It lives in
+  memory only.
 - A download from the disk copy keeps the disk awake only while it
   runs (`ArchiveService.stay_awake`). Never leave the disk spinning
   for the tab's sake.

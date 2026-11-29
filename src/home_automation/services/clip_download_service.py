@@ -7,12 +7,13 @@ The clips come from the disk copy (the USB disk) or from the cloud copy
 (clip_join.py), so a download costs the Pi reading and sending, no
 more.
 
-All downloads together may ask for a limited number of minutes of video
-in a limited time (recordings_limit_minutes within
-recordings_limit_window_minutes), and one download runs at a time. What
-has been downloaded is remembered in memory only, so a backend restart
-starts the count again. Longer stretches are for the downloader on the
-Mac.
+The downloads of one source together may ask for a limited number of
+minutes of video in a limited time (recordings_limit_minutes within
+recordings_limit_window_minutes). The disk copy and the cloud copy are
+counted separately, by the owner's choice, and one download runs at a
+time, whichever the source. What has been downloaded is remembered in
+memory only, so a backend restart starts the count again. Longer
+stretches are for the downloader on the Mac.
 """
 
 import logging
@@ -174,9 +175,11 @@ class ClipDownloadService:
         self._one_at_a_time = Lock()
         self._lock = Lock()
 
-        # (when it started, minutes of video asked for) of the downloads
-        # that still count towards the limit.
-        self._started: list[tuple[float, float]] = []
+        # Per source: (when it started, minutes of video asked for) of
+        # the downloads that still count towards that source's limit.
+        self._started: dict[str, list[tuple[float, float]]] = {
+            source: [] for source in SOURCES
+        }
         self._running: dict | None = None
         self._last: dict | None = None
 
@@ -217,7 +220,7 @@ class ClipDownloadService:
                 for camera in settings.cameras
             ],
             "sources": {"disk": disk, "cloud": cloud},
-            "limit": self._limit(),
+            "limits": {source: self._limit(source) for source in SOURCES},
             "download": running,
             "last_download": last,
         }
@@ -267,7 +270,7 @@ class ClipDownloadService:
             "allowed": True,
             "reason": None,
             "wait_seconds": 0,
-            "limit": self._limit(),
+            "limit": self._limit(source),
         }
 
         if found:
@@ -295,7 +298,7 @@ class ClipDownloadService:
             result["reason"] = "Nothing is stored for that camera and time."
 
         if result["allowed"]:
-            refusal = self._refusal(minutes)
+            refusal = self._refusal(source, minutes)
 
             if refusal is not None:
                 result["allowed"] = False
@@ -325,7 +328,7 @@ class ClipDownloadService:
         told properly.
         """
 
-        refusal = self._refusal(minutes)
+        refusal = self._refusal(source, minutes)
 
         if refusal is not None:
             raise DownloadLimitError(refusal[0])
@@ -347,7 +350,7 @@ class ClipDownloadService:
             )
 
             with self._lock:
-                self._started.append((self._clock(), float(minutes)))
+                self._started[source].append((self._clock(), float(minutes)))
                 self._running = {
                     "source": source,
                     "camera": camera,
@@ -562,22 +565,28 @@ class ClipDownloadService:
     # The limit
     # ------------------------------------------------------------------
 
-    def _counted(self) -> tuple[list[tuple[float, float]], float, float]:
-        """The downloads that still count, the limit in minutes of
-        video, and the time it holds for in seconds."""
+    def _counted(self, source: str) -> tuple[list[tuple[float, float]], float, float]:
+        """The downloads of this source that still count, the limit in
+        minutes of video, and the time it holds for in seconds."""
 
         settings = self._settings_service.get()
         window = settings.recordings_limit_window_minutes * 60
         now = self._clock()
 
         with self._lock:
-            self._started = [
-                (at, minutes) for at, minutes in self._started if now - at < window
+            self._started[source] = [
+                (at, minutes)
+                for at, minutes in self._started[source]
+                if now - at < window
             ]
-            return list(self._started), float(settings.recordings_limit_minutes), window
+            return (
+                list(self._started[source]),
+                float(settings.recordings_limit_minutes),
+                window,
+            )
 
-    def _limit(self) -> dict:
-        started, allowed, window = self._counted()
+    def _limit(self, source: str) -> dict:
+        started, allowed, window = self._counted(source)
         used = sum(minutes for _at, minutes in started)
         now = self._clock()
 
@@ -592,11 +601,12 @@ class ClipDownloadService:
             ),
         }
 
-    def _refusal(self, minutes: int) -> tuple[str, int] | None:
-        """Why a download of this length may not start now, and how
-        long to wait; None if it may."""
+    def _refusal(self, source: str, minutes: int) -> tuple[str, int] | None:
+        """Why a download of this length from this source may not start
+        now, and how long to wait; None if it may."""
 
-        started, allowed, window = self._counted()
+        started, allowed, window = self._counted(source)
+        copy = "disk copy" if source == "disk" else "cloud copy"
 
         if minutes > allowed:
             return (
@@ -624,9 +634,10 @@ class ClipDownloadService:
         wait_minutes = max(1, -(-wait // 60))
 
         return (
-            f"The limit is {allowed:g} minutes of video in {window / 60:g} "
-            f"minutes, and {max(0.0, allowed - sum(u for _a, u in started)):g} "
-            f"are left. Try again in about {wait_minutes} minute(s), or ask "
-            "for a shorter time.",
+            f"The limit for the {copy} is {allowed:g} minutes of video in "
+            f"{window / 60:g} minutes, and "
+            f"{max(0.0, allowed - sum(u for _a, u in started)):g} are left. "
+            f"Try again in about {wait_minutes} minute(s), or ask for a "
+            "shorter time.",
             wait,
         )

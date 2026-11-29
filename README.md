@@ -1119,10 +1119,12 @@ left out. A clip cut short (no index) is left out and logged. The old
 .mp4 together are refused. All times are Asia/Kolkata, wherever the
 browser is.
 
-The limit (ClipDownloadService). All downloads from the page together
+The limit (ClipDownloadService). The downloads of one copy together
 may ask for at most recordings_limit_minutes of video (60) within
-recordings_limit_window_minutes (15), and one download runs at a time.
-Both figures are settings in the CCTV tab. What was downloaded is
+recordings_limit_window_minutes (15). The disk copy and the cloud copy
+are counted separately, so each has its own 60 minutes. One download
+runs at a time, whichever the copy. Both figures are settings in the
+CCTV tab. What was downloaded is
 remembered in memory only; a backend restart starts the count again. A
 download that breaks off still counts.
 
@@ -1137,10 +1139,18 @@ Playing a single clip in the page is not built yet. In the Android app
 a download does nothing, because the app is a plain window onto the
 page; use the phone's browser.
 
+On a Mac, a file downloaded by a browser carries the browser's download
+mark, which nothing on the Pi can change. On 29 Nov 2026 macOS 15 said
+of a cloud download that it "could not verify" the file. The file was a
+normal MP4, the same in kind as the disk download that opened without a
+question; the one difference found was that it had been opened with
+VLC through "Open With". So the likely cause is VLC and the download
+mark together, not the file. Not confirmed.
+
 There is no passphrase on these addresses, by the owner's choice.
 
 GET  /api/cameras/recordings/status    cameras, which sources can be read,
-                                       the limit, the running download
+                                       the limit of each, the running download
 GET  /api/cameras/recordings/clips?source=&camera=&day=
                                        the clips of a day (the disk copy
                                        wakes the disk)

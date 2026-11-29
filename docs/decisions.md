@@ -129,7 +129,8 @@ Recordings tab. Background is in `docs/pi-downloader-context.md`.
 
 | Decision | Reason |
 |---|---|
-| A download from the Pi page is limited: 60 minutes of video in every 15 minutes, over all downloads together, and one download at a time (owner, 29 Nov 2026: "like 1 hour video per 15 minute") | Long downloads from outside are limited by the internet line and by Tailscale's own speed limits, and they keep the disk awake. A day of cam4 is about 22 GB. Counting all downloads together lets four cameras be fetched for 15 minutes each. Both figures are settings in the CCTV tab |
+| A download from the Pi page is limited: 60 minutes of video in every 15 minutes, and one download at a time (owner, 29 Nov 2026: "like 1 hour video per 15 minute") | Long downloads from outside are limited by the internet line and by Tailscale's own speed limits, and they keep the disk awake. A day of cam4 is about 22 GB. The downloads of one copy are counted together, so four cameras can be fetched for 15 minutes each. Both figures are settings in the CCTV tab |
+| The limit is counted separately for the disk copy and for the cloud copy (owner, 29 Nov 2026, after the first downloads on the Pi) | His choice. The cloud copy is about an eighth of the size, so its own 60 minutes add little to the line, and it never touches the disk. Accepted with it: up to 120 minutes of video in 15 minutes over both copies |
 | The Mac app stays for anything longer and for time-lapse, used on the home network as today (29 Nov 2026) | It replaces the earlier wish to retire the Mac app |
 | The join runs on the Pi, by merging the clips' indexes, without ffmpeg (29 Nov 2026) | The Pi reads every byte from the disk and sends it whichever side joins, so joining in the browser would not spare the Pi. This way gives a normal MP4 in any browser, at the home address too, with the file size known before the download starts |
 | No passphrase on the recordings, for now (owner, 29 Nov 2026) | His choice. The addresses that list and serve disk clips were open before as well |
@@ -150,11 +151,20 @@ and VLC the same day: they play fine.
 The whole of it (addresses, limit, both sources, the tab) was then
 written and checked on the Mac with made-up clips, a pretend disk and a
 pretend Backblaze (`tests/check_recordings.py`), and the tab was tried
-in a browser against that stand-in. Not tried yet, all of it for the
-owner on the Pi: a download from the real disk and from real Backblaze
-accounts, the same from outside the home, the Pi's load and the disk's
-rest while a download runs, a file over 4 GB (the limit never reaches
-it), and a stretch in which a camera's settings changed.
+in a browser against that stand-in.
+
+On the Pi, 29 Nov 2026: the owner downloaded 15 minutes of cam4 from
+the disk copy (280 MB) and the same from the cloud copy (10 MB, so the
+reading back from real Backblaze works). Both are normal MP4 files of
+18 minutes: every clip that overlaps is taken whole. Opening the cloud
+file with VLC through "Open With" brought up macOS's "could not verify"
+message. The file is a normal MP4; the likely cause is the browser's
+download mark together with VLC, not confirmed (see `README.md`,
+"Recordings tab").
+
+Not tried yet: a download from outside the home, the Pi's load and the
+disk's rest while a download runs, a file over 4 GB (the limit never
+reaches it), and a stretch in which a camera's settings changed.
 
 Known and left as it is for now:
 

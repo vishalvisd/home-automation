@@ -221,7 +221,9 @@ export default function RecordingsPanel({ active }) {
     window.setTimeout(refreshStatus, 1000);
   }
 
-  const limit = status?.limit;
+  // The disk copy and the cloud copy each have a limit of their own.
+  const limit = status?.limits?.[source];
+  const copyName = source === "disk" ? "disk copy" : "cloud copy";
   const sources = status?.sources;
   const sourceState = sources?.[source];
   const cameras = status?.cameras || [];
@@ -275,10 +277,10 @@ export default function RecordingsPanel({ active }) {
           <p>
             <span className="font-semibold text-slate-900">Limit: </span>
             {minutesText(limit.minutes)} of video in every{" "}
-            {minutesText(limit.window_minutes)}, over all downloads from
-            this page.{" "}
+            {minutesText(limit.window_minutes)}, for the disk copy and
+            for the cloud copy separately.{" "}
             <span className="font-semibold text-slate-900">
-              Left now: {minutesText(limit.left_minutes)}.
+              Left now for the {copyName}: {minutesText(limit.left_minutes)}.
             </span>
             {limit.used_minutes > 0 && limit.next_free_seconds > 0 && (
               <> More is free again in about {waitText(limit.next_free_seconds)}.</>

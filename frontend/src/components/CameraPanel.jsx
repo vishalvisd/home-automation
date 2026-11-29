@@ -1008,7 +1008,7 @@ export default function CameraPanel() {
           />
 
           <NumberSetting
-            label="Recordings tab: all downloads together may ask for"
+            label="Recordings tab: downloads of the disk copy, and of the cloud copy, may each ask for"
             value={settings.recordings_limit_minutes}
             suffix="minutes of video"
             min={1}

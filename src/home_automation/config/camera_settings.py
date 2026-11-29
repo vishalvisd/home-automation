@@ -160,9 +160,10 @@ class CameraSettings(BaseModel):
     upload_pause_minutes: int = Field(default=20, ge=1, le=180)
     upload_pause_buffer_mb: int = Field(default=200, ge=20, le=1000)
 
-    # Downloads from the Recordings tab of the page. All downloads
-    # together may ask for at most recordings_limit_minutes of video
-    # within recordings_limit_window_minutes. Longer stretches are for
+    # Downloads from the Recordings tab of the page. The downloads of
+    # one copy together may ask for at most recordings_limit_minutes of
+    # video within recordings_limit_window_minutes; the disk copy and
+    # the cloud copy are counted separately. Longer stretches are for
     # the downloader on the Mac. It keeps a download from outside the
     # home from holding the internet line and the USB disk for long.
     recordings_limit_minutes: int = Field(default=60, ge=1, le=1440)
