@@ -130,6 +130,7 @@ Recordings tab. Background is in `docs/pi-downloader-context.md`.
 | Decision | Reason |
 |---|---|
 | A download from the Pi page is limited: 60 minutes of video in every 15 minutes, and one download at a time (owner, 29 Nov 2026: "like 1 hour video per 15 minute") | Long downloads from outside are limited by the internet line and by Tailscale's own speed limits, and they keep the disk awake. A day of cam4 is about 22 GB. The downloads of one copy are counted together, so four cameras can be fetched for 15 minutes each. Both figures are settings in the CCTV tab |
+| The limit is raised to 6 hours of video in every 15 minutes (owner, 29 Nov 2026, the same evening) | He watched the banner's readings while downloading and the Pi stayed healthy, so one hour was too little. The tab offers lengths up to 6 hours. Accepted with it: six hours of cam4 is about 5.6 GB, the disk stays awake for the whole download, and nobody else can download until it is done |
 | The limit is counted separately for the disk copy and for the cloud copy (owner, 29 Nov 2026, after the first downloads on the Pi) | His choice. The cloud copy is about an eighth of the size, so its own 60 minutes add little to the line, and it never touches the disk. Accepted with it: up to 120 minutes of video in 15 minutes over both copies |
 | The Mac app stays for anything longer and for time-lapse, used on the home network as today (29 Nov 2026) | It replaces the earlier wish to retire the Mac app |
 | The join runs on the Pi, by merging the clips' indexes, without ffmpeg (29 Nov 2026) | The Pi reads every byte from the disk and sends it whichever side joins, so joining in the browser would not spare the Pi. This way gives a normal MP4 in any browser, at the home address too, with the file size known before the download starts |
@@ -162,9 +163,13 @@ message. The file is a normal MP4; the likely cause is the browser's
 download mark together with VLC, not confirmed (see `README.md`,
 "Recordings tab").
 
-Not tried yet: a download from outside the home, the Pi's load and the
-disk's rest while a download runs, a file over 4 GB (the limit never
-reaches it), and a stretch in which a camera's settings changed.
+A file over 4 GB was tried on the Mac when the limit was raised: a
+4.5 GB join of a real cam4 file, read back by ffmpeg, holds every
+picture and sound piece of the source. It was not written to disk (the
+Mac had 7 GB free), so QuickTime has not opened such a file yet.
+
+Not tried yet: a download from outside the home, a file over 4 GB in
+QuickTime, and a stretch in which a camera's settings changed.
 
 Known and left as it is for now:
 

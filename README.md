@@ -1108,7 +1108,10 @@ reading and sending, no more. The result is a normal MP4, and its size
 is known before the first byte is sent, so the browser shows real
 progress. Tried on 29 Nov 2026 on real clips of cam1, cam3 and cam4:
 the same pictures, sound and times as ffmpeg's own join, and the owner
-played the files in QuickTime and VLC.
+played the files in QuickTime and VLC. A joined file over 4 GB (six
+hours of cam4 is about 5.6 GB) needs wider offsets in the index; that
+was tried the same day with a 4.5 GB join read back by ffmpeg, every
+picture and sound piece the same as the source. Not tried in QuickTime.
 
 Which clips. A clip's name carries the moment it was finished, so it
 covers the segment_seconds before that. Every clip that overlaps the
@@ -1120,9 +1123,10 @@ left out. A clip cut short (no index) is left out and logged. The old
 browser is.
 
 The limit (ClipDownloadService). The downloads of one copy together
-may ask for at most recordings_limit_minutes of video (60) within
-recordings_limit_window_minutes (15). The disk copy and the cloud copy
-are counted separately, so each has its own 60 minutes. One download
+may ask for at most recordings_limit_minutes of video (360, six hours)
+within recordings_limit_window_minutes (15). The disk copy and the
+cloud copy are counted separately, so each has its own six hours. The
+tab offers lengths from 5 minutes to 6 hours, up to the limit set. One download
 runs at a time, whichever the copy. Both figures are settings in the
 CCTV tab. What was downloaded is
 remembered in memory only; a backend restart starts the count again. A

@@ -687,6 +687,8 @@ def serve(port: int) -> None:
 
     folder = Path(tempfile.mkdtemp(prefix="recordings_demo_"))
     backend = Backend(folder / "pi", real_clock=True)
+    # The limit as it is set by default on the Pi.
+    backend.settings.recordings_limit_minutes = 360
 
     with_sound = make_clips(folder / "made", "sound", sound=True)
     no_sound = make_clips(folder / "made", "silent", sound=False)

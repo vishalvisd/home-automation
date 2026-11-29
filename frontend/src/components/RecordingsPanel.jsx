@@ -18,7 +18,8 @@ import {
 const REFRESH_SECONDS = 15;
 const REFRESH_SECONDS_WHILE_DOWNLOADING = 2;
 
-const LENGTHS = [5, 10, 15, 20, 30, 45, 60];
+// In minutes. Those over the limit set on the Pi are not offered.
+const LENGTHS = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 360];
 
 const SOURCES = [
   {
@@ -63,8 +64,15 @@ function size(bytes) {
   return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 }
 
+// "45 minutes", "1 hour", "1.5 hours", "6 hours".
 function minutesText(minutes) {
   const whole = Math.round(minutes);
+
+  if (whole >= 60 && whole % 30 === 0) {
+    const hours = whole / 60;
+    return `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+
   return `${whole} minute${whole === 1 ? "" : "s"}`;
 }
 
@@ -514,7 +522,7 @@ export default function RecordingsPanel({ active }) {
           >
             {lengths.map((length) => (
               <option key={length} value={length}>
-                {length} minutes
+                {minutesText(length)}
               </option>
             ))}
           </select>

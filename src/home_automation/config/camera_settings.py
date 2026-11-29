@@ -166,7 +166,7 @@ class CameraSettings(BaseModel):
     # the cloud copy are counted separately. Longer stretches are for
     # the downloader on the Mac. It keeps a download from outside the
     # home from holding the internet line and the USB disk for long.
-    recordings_limit_minutes: int = Field(default=60, ge=1, le=1440)
+    recordings_limit_minutes: int = Field(default=360, ge=1, le=1440)
     recordings_limit_window_minutes: int = Field(default=15, ge=1, le=1440)
 
     # Restart the main router once a night, for its own health, at the
