@@ -279,14 +279,11 @@ address. Not yet seen on the Pi.
 | The video area in Live View stays black | It is the picture's own backdrop |
 
 The credit line "Designed and developed by Vishal Daga. All rights
-reserved." (owner, 29 Nov 2026) is pinned to the bottom of the window,
-so it is on screen on every tab without scrolling. By his choice it
-looks unlike the rest of the page: blue, in a script font, his name in
-bold, no background, small. The fonts are ones the devices already
-have, so its shape differs a little between a Mac, Windows and a phone;
-nothing is loaded from outside. It is the one place where blue is used.
-Accepted with it: having no background, it lies over whatever scrolls
-under it; a soft ivory halo keeps it readable.
+reserved." (owner, 29 Nov 2026) is at the foot of the page under every
+tab, in the page's own font, small, in blue, with his name in bold. It
+is the one place where blue is used. A version pinned to the bottom of
+the window in a script font was tried the same day and dropped by the
+owner; scrolling to the end of a long tab to see the line is fine.
 
 "Relay state is intentionally not persisted or inferred." is now part
 of the Relay Controls tab, not of every tab's foot.

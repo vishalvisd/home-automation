@@ -60,7 +60,7 @@ export default function App() {
 
   return (
     <main className="min-h-screen bg-ivory text-slate-950">
-      <div className="mx-auto max-w-7xl px-5 pb-14 pt-4 sm:px-8 lg:pt-6">
+      <div className="mx-auto max-w-7xl px-5 py-4 sm:px-8 lg:py-6">
         <SystemBanner />
 
         <nav
@@ -189,15 +189,14 @@ export default function App() {
         </div>
 
         {/*
-          The credit line. Always on screen: pinned to the bottom of the
-          window, with no background, and it lets clicks through. Its
-          look (blue, a script font) is in index.css, on purpose unlike
-          the rest of the page.
+          The credit line, at the foot of every tab. Blue by the
+          owner's choice: the one place where blue is used.
         */}
-        <p className="credit">
-          Designed and developed by <strong>Vishal Daga</strong>. All
-          rights reserved.
-        </p>
+        <footer className="mt-8 text-center text-xs text-blue-700">
+          Designed and developed by{" "}
+          <strong className="font-bold">Vishal Daga</strong>. All rights
+          reserved.
+        </footer>
       </div>
     </main>
   );
