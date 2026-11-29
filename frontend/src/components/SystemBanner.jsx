@@ -32,8 +32,8 @@ const PROGRAMS = [
 ];
 
 const TONES = {
-  fine: "text-white",
-  quiet: "text-slate-400",
+  fine: "text-ivory",
+  quiet: "text-ivory/70",
   good: "text-emerald-300",
   warn: "text-amber-300",
   bad: "text-red-300",
@@ -87,7 +87,7 @@ function Reading({ icon: Icon, tone = "fine", label, title, children }) {
       </span>
 
       {label && (
-        <span className="text-[10px] uppercase tracking-wide text-slate-500">
+        <span className="text-[10px] uppercase tracking-wide text-ivory/60">
           {label}
         </span>
       )}
@@ -170,7 +170,7 @@ export default function SystemBanner() {
   }
 
   return (
-    <header className="rounded-2xl bg-slate-950 px-4 py-3 text-white shadow-lg sm:px-5">
+    <header className="rounded-2xl bg-coffee px-4 py-3 text-ivory shadow-lg sm:px-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
         <span className="flex items-center gap-2">
           <span className="text-sm font-semibold tracking-tight">
@@ -184,7 +184,7 @@ export default function SystemBanner() {
                 ? "bg-emerald-400/15 text-emerald-300"
                 : backend === "offline"
                   ? "bg-red-400/15 text-red-300"
-                  : "bg-white/10 text-slate-300"
+                  : "bg-ivory/10 text-ivory/80"
             }`}
           >
             {backend === "online" ? <Activity size={11} /> : <CircleOff size={11} />}
@@ -240,15 +240,15 @@ export default function SystemBanner() {
             title="Network: megabit a second sent (up) and received (down) by the Pi"
             className="flex items-center gap-1 whitespace-nowrap"
           >
-            <ArrowUp size={12} className="text-slate-400" />
+            <ArrowUp size={12} className="text-ivory/70" />
             <span className="font-semibold tabular-nums">
               {speed(network.up_mbit_s)}
             </span>
-            <ArrowDown size={12} className="ml-1 text-slate-400" />
+            <ArrowDown size={12} className="ml-1 text-ivory/70" />
             <span className="font-semibold tabular-nums">
               {speed(network.down_mbit_s)}
             </span>
-            <span className="ml-0.5 text-[10px] uppercase tracking-wide text-slate-500">
+            <span className="ml-0.5 text-[10px] uppercase tracking-wide text-ivory/60">
               mbit
             </span>
           </span>
@@ -353,7 +353,7 @@ export default function SystemBanner() {
             title={`The Pi has been running for ${span(running.pi_seconds)}, the backend for ${span(running.backend_seconds)}`}
           >
             {span(running.pi_seconds)}
-            <span className="font-normal text-slate-400">
+            <span className="font-normal text-ivory/70">
               {" "}/ {span(running.backend_seconds)}
             </span>
           </Reading>
@@ -363,14 +363,14 @@ export default function SystemBanner() {
       {processor && (
         <div
           title="Processor use by program. 100 % is one of the four cores fully used"
-          className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-[11px] text-slate-400"
+          className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-ivory/20 pt-2 text-[11px] text-ivory/70"
         >
           {PROGRAMS.map(([key, name]) => (
             <span key={key} className="whitespace-nowrap">
               {name}{" "}
               <span
                 className={`font-semibold tabular-nums ${
-                  processor.programs[key] >= 60 ? "text-amber-300" : "text-slate-200"
+                  processor.programs[key] >= 60 ? "text-amber-300" : "text-ivory"
                 }`}
               >
                 {Math.round(processor.programs[key])}%
@@ -378,7 +378,7 @@ export default function SystemBanner() {
             </span>
           ))}
 
-          <span className="text-[10px] text-slate-500">
+          <span className="text-[10px] text-ivory/60">
             of one core
           </span>
         </div>

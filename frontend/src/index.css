@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/*
+  The page uses two colours, by the owner's choice: light ivory for the
+  surfaces and coffee brown for the banner, the selected tab, the main
+  buttons and the icon squares. Borders and quiet areas are light tints
+  of the brown (bg-coffee/5, border-coffee/15 and so on). Green, amber
+  and red are kept only where they signal a state.
+*/
+@theme {
+  --color-ivory: #faf3eb;
+  --color-coffee: #6f4e37;
+  /* The brown a little darker, for a button under the mouse. */
+  --color-coffee-dark: #5a3f2c;
+}
+
 :root {
   font-family:
     Inter,
@@ -11,7 +25,8 @@
     sans-serif;
 
   color: #0f172a;
-  background: #f1f5f9;
+  background: #faf3eb;
+  accent-color: #6f4e37;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }

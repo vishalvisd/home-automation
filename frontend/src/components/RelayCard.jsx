@@ -51,13 +51,13 @@ export default function RelayCard({ relay }) {
   }
 
   return (
-    <article className="flex min-h-72 flex-col rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
+    <article className="flex min-h-72 flex-col rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
       <div className="flex items-start justify-between gap-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950 text-white">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-coffee text-white">
           <Icon size={24} strokeWidth={1.8} />
         </div>
 
-        <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+        <div className="rounded-full bg-coffee/10 px-3 py-1 text-xs font-semibold text-slate-600">
           {relay.channel} · GPIO {relay.gpio}
         </div>
       </div>
@@ -72,7 +72,7 @@ export default function RelayCard({ relay }) {
         </p>
       </div>
 
-      <div className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-500">
+      <div className="mt-4 rounded-2xl bg-coffee/5 px-4 py-3 text-xs leading-5 text-slate-500">
         {relay.wiringNote}
       </div>
 
@@ -83,7 +83,7 @@ export default function RelayCard({ relay }) {
               type="button"
               disabled={pendingCommand !== null}
               onClick={() => executeCommand("restart")}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-coffee px-4 py-3 text-sm font-semibold text-white transition hover:bg-coffee-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pendingCommand === "restart" ? (
                 <LoaderCircle size={18} className="animate-spin" />
@@ -136,7 +136,7 @@ export default function RelayCard({ relay }) {
               type="button"
               disabled={pendingCommand !== null}
               onClick={() => executeCommand("off")}
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-xl bg-coffee px-4 py-3 text-sm font-semibold text-white transition hover:bg-coffee-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pendingCommand === "off" ? (
                 <LoaderCircle size={18} className="animate-spin" />

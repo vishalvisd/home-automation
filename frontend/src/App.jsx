@@ -59,7 +59,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(startingTab);
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-950">
+    <main className="min-h-screen bg-ivory text-slate-950">
       <div className="mx-auto max-w-7xl px-5 py-4 sm:px-8 lg:py-6">
         <SystemBanner />
 
@@ -68,7 +68,7 @@ export default function App() {
           aria-label="Home automation sections"
         >
           <div
-            className="flex min-w-max gap-2 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200"
+            className="flex min-w-max gap-2 rounded-2xl bg-ivory p-2 shadow-sm ring-1 ring-coffee/15"
             role="tablist"
           >
             {TABS.map((tab) => {
@@ -86,8 +86,8 @@ export default function App() {
                   }
                   className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
                     selected
-                      ? "bg-slate-950 text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                      ? "bg-coffee text-white shadow-sm"
+                      : "text-slate-600 hover:bg-coffee/10 hover:text-slate-950"
                   }`}
                 >
                   {tab.label}

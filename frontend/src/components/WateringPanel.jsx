@@ -147,9 +147,9 @@ export default function WateringPanel() {
   }
 
   return (
-    <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="mt-8 rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm">
       <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-coffee text-white">
           <Sprout size={24} />
         </div>
 
@@ -167,7 +167,7 @@ export default function WateringPanel() {
           className={`rounded-full px-4 py-2 text-sm font-semibold ${
             status?.running
               ? "bg-emerald-100 text-emerald-700"
-              : "bg-slate-100 text-slate-600"
+              : "bg-coffee/10 text-slate-600"
           }`}
         >
           {status?.running ? "Running" : "Idle"}
@@ -175,7 +175,7 @@ export default function WateringPanel() {
       </div>
 
       <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <label className="rounded-2xl bg-slate-50 p-4">
+        <label className="rounded-2xl bg-coffee/5 p-4">
           <span className="text-sm font-medium text-slate-700">
             Automatic schedule
           </span>
@@ -199,7 +199,7 @@ export default function WateringPanel() {
           </div>
         </label>
 
-        <label className="rounded-2xl bg-slate-50 p-4">
+        <label className="rounded-2xl bg-coffee/5 p-4">
           <span className="text-sm font-medium text-slate-700">
             Run time
           </span>
@@ -213,11 +213,11 @@ export default function WateringPanel() {
                 event.target.value,
               )
             }
-            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+            className="mt-2 w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2"
           />
         </label>
 
-        <label className="rounded-2xl bg-slate-50 p-4">
+        <label className="rounded-2xl bg-coffee/5 p-4">
           <span className="text-sm font-medium text-slate-700">
             Timezone
           </span>
@@ -231,14 +231,14 @@ export default function WateringPanel() {
                 event.target.value,
               )
             }
-            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+            className="mt-2 w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2"
           />
         </label>
 
         {NUMBER_FIELDS.map(([key, label, suffix]) => (
           <label
             key={key}
-            className="rounded-2xl bg-slate-50 p-4"
+            className="rounded-2xl bg-coffee/5 p-4"
           >
             <span className="text-sm font-medium text-slate-700">
               {label}
@@ -255,7 +255,7 @@ export default function WateringPanel() {
                     Number(event.target.value),
                   )
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                className="w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2"
               />
 
               <span className="text-xs text-slate-500">
@@ -267,7 +267,7 @@ export default function WateringPanel() {
       </div>
 
       {status?.schedule && (
-        <div className="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+        <div className="mt-5 rounded-2xl bg-coffee/5 px-4 py-3 text-sm text-slate-600">
           Schedule:{" "}
           <strong>
             {status.schedule.enabled
@@ -291,7 +291,7 @@ export default function WateringPanel() {
           type="button"
           onClick={saveSettings}
           disabled={pending !== null}
-          className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
         >
           <Save size={17} />
           Save Settings

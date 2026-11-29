@@ -255,9 +255,9 @@ export default function RecordingsPanel({ active }) {
   const ready = Boolean(camera && day && startClock && sourceState?.available);
 
   return (
-    <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="mt-8 rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm">
       <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-white">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-coffee text-white">
           <Film size={23} />
         </div>
 
@@ -281,7 +281,7 @@ export default function RecordingsPanel({ active }) {
       )}
 
       {limit && (
-        <div className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+        <div className="mt-6 rounded-2xl bg-coffee/5 p-4 text-sm text-slate-700">
           <p>
             <span className="font-semibold text-slate-900">Limit: </span>
             {minutesText(limit.minutes)} of video in every{" "}
@@ -303,14 +303,14 @@ export default function RecordingsPanel({ active }) {
       )}
 
       {(running || started || last) && (
-        <div className="mt-4 rounded-2xl border border-slate-200 p-4 text-sm">
+        <div className="mt-4 rounded-2xl border border-coffee/15 p-4 text-sm">
           {running ? (
             <>
               <p className="font-semibold text-slate-900">
                 Sending {running.file_name}
               </p>
 
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200">
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-coffee/15">
                 <div
                   className="h-full rounded-full bg-emerald-500 transition-all"
                   style={{
@@ -357,8 +357,8 @@ export default function RecordingsPanel({ active }) {
               aria-pressed={chosen}
               className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition ${
                 chosen
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  ? "border-coffee bg-coffee text-white"
+                  : "border-coffee/15 bg-ivory text-slate-700 hover:bg-coffee/5"
               }`}
             >
               <Icon size={20} className="shrink-0" />
@@ -397,7 +397,7 @@ export default function RecordingsPanel({ active }) {
               setCamera(event.target.value);
               forget();
             }}
-            className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2"
+            className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
           >
             {cameras.map((option) => (
               <option key={option.key} value={option.key}>
@@ -417,7 +417,7 @@ export default function RecordingsPanel({ active }) {
               setDay(event.target.value);
               forget();
             }}
-            className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2"
+            className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
           />
         </label>
 
@@ -425,7 +425,7 @@ export default function RecordingsPanel({ active }) {
           type="button"
           onClick={showDay}
           disabled={pending !== null || !camera || !day || !sourceState?.available}
-          className="flex items-center gap-2 rounded-xl bg-white px-4 py-2 font-semibold text-slate-700 ring-1 ring-slate-200 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-ivory px-4 py-2 font-semibold text-slate-700 ring-1 ring-coffee/15 disabled:opacity-50"
         >
           <Search size={15} />
           {pending === "day" ? "Looking..." : "Show what is stored"}
@@ -433,7 +433,7 @@ export default function RecordingsPanel({ active }) {
       </div>
 
       {dayShown && (
-        <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm">
+        <div className="mt-4 rounded-2xl bg-coffee/5 p-4 text-sm">
           {shown.clips.length === 0 ? (
             <p className="text-slate-700">
               Nothing is stored for this camera on this day.
@@ -471,11 +471,11 @@ export default function RecordingsPanel({ active }) {
                       }
                       className={`rounded-lg px-1 py-1.5 text-center text-xs font-semibold ring-1 transition ${
                         hour.clips === 0
-                          ? "bg-white text-slate-300 ring-slate-200"
+                          ? "bg-ivory text-slate-300 ring-coffee/15"
                           : full
                             ? "bg-emerald-100 text-emerald-900 ring-emerald-200 hover:bg-emerald-200"
                             : "bg-amber-100 text-amber-900 ring-amber-200 hover:bg-amber-200"
-                      } ${chosen && hour.clips > 0 ? "outline outline-2 outline-slate-900" : ""}`}
+                      } ${chosen && hour.clips > 0 ? "outline outline-2 outline-coffee" : ""}`}
                     >
                       {label}
                       <span className="block font-normal">
@@ -506,7 +506,7 @@ export default function RecordingsPanel({ active }) {
               setStartClock(event.target.value);
               forget();
             }}
-            className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2"
+            className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
           />
         </label>
 
@@ -518,7 +518,7 @@ export default function RecordingsPanel({ active }) {
               setMinutes(Number(event.target.value));
               forget();
             }}
-            className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2"
+            className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
           >
             {lengths.map((length) => (
               <option key={length} value={length}>
@@ -532,7 +532,7 @@ export default function RecordingsPanel({ active }) {
           type="button"
           onClick={check}
           disabled={pending !== null || !ready}
-          className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee px-4 py-2 font-semibold text-white disabled:opacity-50"
         >
           <Search size={15} />
           {pending === "check" ? "Looking..." : "Check this stretch"}
@@ -544,7 +544,7 @@ export default function RecordingsPanel({ active }) {
       )}
 
       {found && (
-        <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm">
+        <div className="mt-4 rounded-2xl bg-coffee/5 p-4 text-sm">
           {found.clips > 0 ? (
             <p className="text-slate-700">
               <span className="font-semibold text-slate-900">

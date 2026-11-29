@@ -431,9 +431,9 @@ export default function CameraPanel() {
     ) ?? false;
 
   return (
-    <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="mt-8 rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm">
       <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-white">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-coffee text-white">
           <Camera size={24} />
         </div>
 
@@ -451,7 +451,7 @@ export default function CameraPanel() {
           className={`rounded-full px-4 py-2 text-sm font-semibold ${
             anyRecording
               ? "bg-red-100 text-red-700"
-              : "bg-slate-100 text-slate-600"
+              : "bg-coffee/10 text-slate-600"
           }`}
         >
           {anyRecording ? "Recording" : "Stopped"}
@@ -459,7 +459,7 @@ export default function CameraPanel() {
       </div>
 
       <nav className="mt-6 overflow-x-auto" aria-label="CCTV sections">
-        <div className="flex min-w-max gap-1 rounded-2xl bg-slate-100 p-1" role="tablist">
+        <div className="flex min-w-max gap-1 rounded-2xl bg-coffee/10 p-1" role="tablist">
           {SECTIONS.map(([key, label]) => (
             <button
               key={key}
@@ -469,7 +469,7 @@ export default function CameraPanel() {
               onClick={() => chooseSection(key)}
               className={`whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${
                 section === key
-                  ? "bg-white text-slate-950 shadow-sm"
+                  ? "bg-ivory text-slate-950 shadow-sm"
                   : "text-slate-600 hover:text-slate-950"
               }`}
             >
@@ -501,7 +501,7 @@ export default function CameraPanel() {
       </div>
 
       <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <label className="rounded-2xl bg-slate-50 p-4">
+        <label className="rounded-2xl bg-coffee/5 p-4">
           <span className="text-sm font-medium text-slate-700">
             Record automatically when backend starts
           </span>
@@ -604,7 +604,7 @@ export default function CameraPanel() {
           }
         />
 
-        <label className="rounded-2xl bg-slate-50 p-4 md:col-span-2 lg:col-span-3">
+        <label className="rounded-2xl bg-coffee/5 p-4 md:col-span-2 lg:col-span-3">
           <span className="text-sm font-medium text-slate-700">
             Temporary recording directory (RAM)
           </span>
@@ -618,12 +618,12 @@ export default function CameraPanel() {
                 event.target.value,
               )
             }
-            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm"
+            className="mt-2 w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2 font-mono text-sm"
           />
         </label>
       </div>
 
-      <div className="mt-6 rounded-2xl border border-slate-200 p-5">
+      <div className="mt-6 rounded-2xl border border-coffee/15 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-semibold text-slate-950">
@@ -637,7 +637,7 @@ export default function CameraPanel() {
             </p>
           </div>
 
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+          <span className="rounded-full bg-coffee/10 px-3 py-1 text-xs font-semibold text-slate-600">
             Checks every{" "}
             {Math.round(
               (presetStatus?.check_interval_seconds ??
@@ -685,7 +685,7 @@ export default function CameraPanel() {
       </div>
 
       <div className={section === "disk" ? "" : "hidden"}>
-      <div className="mt-6 rounded-2xl border border-slate-200 p-5">
+      <div className="mt-6 rounded-2xl border border-coffee/15 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-semibold text-slate-950">
@@ -703,7 +703,7 @@ export default function CameraPanel() {
           <span
             className={`rounded-full px-3 py-1 text-xs font-semibold ${
               !settings.archive_enabled
-                ? "bg-slate-100 text-slate-600"
+                ? "bg-coffee/10 text-slate-600"
                 : archive?.last_error
                   ? "bg-red-100 text-red-700"
                   : archive?.disk_present
@@ -726,7 +726,7 @@ export default function CameraPanel() {
         </div>
 
         <div className="mt-5 grid gap-4 md:grid-cols-3">
-          <label className="rounded-2xl bg-slate-50 p-4">
+          <label className="rounded-2xl bg-coffee/5 p-4">
             <span className="text-sm font-medium text-slate-700">
               Disk copy enabled
             </span>
@@ -777,7 +777,7 @@ export default function CameraPanel() {
             }
           />
 
-          <label className="rounded-2xl bg-slate-50 p-4">
+          <label className="rounded-2xl bg-coffee/5 p-4">
             <span className="text-sm font-medium text-slate-700">
               Log disk activity (a study of how the disk rests)
             </span>
@@ -832,7 +832,7 @@ export default function CameraPanel() {
 
         {archive && (
           <div className="mt-4 grid gap-3 text-xs text-slate-600 md:grid-cols-2">
-            <div className="rounded-xl bg-slate-50 p-3">
+            <div className="rounded-xl bg-coffee/5 p-3">
               <div>
                 Waiting in RAM:{" "}
                 <span className="font-semibold text-slate-800">
@@ -869,7 +869,7 @@ export default function CameraPanel() {
               )}
             </div>
 
-            <div className="rounded-xl bg-slate-50 p-3">
+            <div className="rounded-xl bg-coffee/5 p-3">
               <div className="font-semibold text-slate-800">Disk health (SMART)</div>
               {archive.smart?.error ? (
                 <div className="text-amber-700">{archive.smart.error}</div>
@@ -902,7 +902,7 @@ export default function CameraPanel() {
           type="button"
           onClick={runArchiveBatch}
           disabled={pending !== null || !settings.archive_enabled}
-          className="mt-4 flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
+          className="mt-4 flex items-center gap-2 rounded-xl border border-coffee/30 bg-ivory px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
         >
           {pending === "archive" ? (
             <LoaderCircle size={16} className="animate-spin" />
@@ -919,7 +919,7 @@ export default function CameraPanel() {
       </div>
 
       <div className={section === "cloud" ? "" : "hidden"}>
-      <div className="mt-6 rounded-2xl border border-slate-200 p-5">
+      <div className="mt-6 rounded-2xl border border-coffee/15 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-semibold text-slate-950">
@@ -948,7 +948,7 @@ export default function CameraPanel() {
         </div>
 
         <div className="mt-5 grid gap-4 md:grid-cols-2">
-          <label className="rounded-2xl bg-slate-50 p-4">
+          <label className="rounded-2xl bg-coffee/5 p-4">
             <span className="text-sm font-medium text-slate-700">
               Upload enabled
             </span>
@@ -1029,7 +1029,7 @@ export default function CameraPanel() {
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-3">
-          <label className="rounded-2xl bg-slate-50 p-4">
+          <label className="rounded-2xl bg-coffee/5 p-4">
             <span className="text-sm font-medium text-slate-700">
               Restart the router when the day&apos;s account changes
             </span>
@@ -1083,7 +1083,7 @@ export default function CameraPanel() {
         </p>
 
         {rotation?.router_restart && (
-          <div className="mt-3 rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
+          <div className="mt-3 rounded-xl bg-coffee/5 p-4 text-xs text-slate-600">
             <span className="font-semibold text-slate-800">
               Router restart:
             </span>{" "}
@@ -1100,7 +1100,7 @@ export default function CameraPanel() {
         )}
 
         {rotation && (
-          <div className="mt-4 rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
+          <div className="mt-4 rounded-xl bg-coffee/5 p-4 text-xs text-slate-600">
             <span className="font-semibold text-slate-800">
               Today ({rotation.today}):
             </span>{" "}
@@ -1119,7 +1119,7 @@ export default function CameraPanel() {
           </div>
         )}
 
-        <div className="mt-5 border-t border-slate-200 pt-5">
+        <div className="mt-5 border-t border-coffee/15 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-sm font-semibold text-slate-900">
@@ -1137,7 +1137,7 @@ export default function CameraPanel() {
               type="button"
               onClick={addAccount}
               disabled={pending !== null}
-              className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
+              className="flex items-center gap-2 rounded-xl border border-coffee/30 bg-ivory px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
             >
               <Plus size={17} />
               Add Account
@@ -1148,7 +1148,7 @@ export default function CameraPanel() {
             {(accounts ?? []).map((account, index) => (
               <div
                 key={index}
-                className="rounded-2xl bg-slate-50 p-4"
+                className="rounded-2xl bg-coffee/5 p-4"
               >
                 <div className="grid gap-3 md:grid-cols-2">
                   <TextField
@@ -1201,7 +1201,7 @@ export default function CameraPanel() {
                           ? "Stored on the Pi; enter only to replace"
                           : "Enter Application Key"
                       }
-                      className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm"
+                      className="mt-2 w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2 font-mono text-sm"
                     />
                   </label>
                 </div>
@@ -1234,7 +1234,7 @@ export default function CameraPanel() {
                         !account.bucket.trim() ||
                         (!account.stored && !account.application_key.trim())
                       }
-                      className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 disabled:opacity-50"
+                      className="flex items-center gap-2 rounded-xl border border-coffee/30 bg-ivory px-3 py-1.5 text-xs font-semibold text-slate-800 disabled:opacity-50"
                     >
                       {accountTests[index]?.pending ? (
                         <LoaderCircle size={14} className="animate-spin" />
@@ -1273,7 +1273,7 @@ export default function CameraPanel() {
             type="button"
             onClick={saveAccounts}
             disabled={pending !== null || accounts === null}
-            className="mt-4 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+            className="mt-4 flex items-center gap-2 rounded-xl bg-coffee px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
           >
             <Save size={17} />
             Save Accounts
@@ -1293,7 +1293,7 @@ export default function CameraPanel() {
           type="button"
           onClick={addCamera}
           disabled={pending !== null}
-          className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl border border-coffee/30 bg-ivory px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
         >
           <Plus size={17} />
           Add Camera
@@ -1327,7 +1327,7 @@ export default function CameraPanel() {
             return (
               <div
                 key={camera.key}
-                className="rounded-2xl border border-slate-200 p-5"
+                className="rounded-2xl border border-coffee/15 p-5"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -1345,7 +1345,7 @@ export default function CameraPanel() {
                       cameraStatus?.running
                         ? "bg-red-100 text-red-700"
                         : camera.enabled
-                          ? "bg-slate-100 text-slate-600"
+                          ? "bg-coffee/10 text-slate-600"
                           : "bg-amber-100 text-amber-700"
                     }`}
                   >
@@ -1358,7 +1358,7 @@ export default function CameraPanel() {
                 </div>
 
                 {isEsp32 && (
-                  <div className="mt-4 rounded-xl bg-slate-50 p-3">
+                  <div className="mt-4 rounded-xl bg-coffee/5 p-3">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-semibold text-slate-600">
                         Current applied preset
@@ -1369,8 +1369,8 @@ export default function CameraPanel() {
                           cameraPreset?.preset === "day"
                             ? "bg-amber-100 text-amber-700"
                             : cameraPreset?.preset === "night"
-                              ? "bg-indigo-100 text-indigo-700"
-                              : "bg-slate-200 text-slate-600"
+                              ? "bg-coffee/15 text-slate-800"
+                              : "bg-coffee/15 text-slate-600"
                         }`}
                       >
                         {cameraPreset?.preset === "day"
@@ -1393,7 +1393,7 @@ export default function CameraPanel() {
                 )}
 
                 {!isEsp32 && cameraStatus?.video_codec && (
-                  <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                  <div className="mt-4 rounded-xl bg-coffee/5 p-3 text-xs text-slate-600">
                     Video:{" "}
                     <span className="font-mono font-semibold">
                       {cameraStatus.video_codec}
@@ -1451,7 +1451,7 @@ export default function CameraPanel() {
                           event.target.value,
                         )
                       }
-                      className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                      className="mt-2 w-full rounded-xl border border-coffee/15 bg-coffee/5 px-3 py-2 text-sm"
                     >
                       {SOURCE_TYPES.map((type) => (
                         <option
@@ -1599,7 +1599,7 @@ export default function CameraPanel() {
                   type="button"
                   onClick={() => removeCamera(index)}
                   disabled={pending !== null}
-                  className="mt-5 flex items-center gap-2 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
+                  className="mt-5 flex items-center gap-2 rounded-xl border border-red-200 bg-ivory px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
                 >
                   <Trash2 size={15} />
                   Remove camera
@@ -1621,7 +1621,7 @@ export default function CameraPanel() {
           type="button"
           onClick={saveSettings}
           disabled={pending !== null}
-          className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
         >
           <Save size={17} />
           Save Settings
@@ -1659,7 +1659,7 @@ export default function CameraPanel() {
             pending !== null ||
             !anyRecording
           }
-          className="flex items-center gap-2 rounded-xl bg-slate-200 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee/15 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
         >
           <CircleStop size={17} />
           Stop Recording
@@ -1670,7 +1670,7 @@ export default function CameraPanel() {
           onClick={() => runCommand("stopForAWhile")}
           disabled={pending !== null || !anyRecording}
           title="Stops every recorder, disk copy included. Recording starts again by itself."
-          className="flex items-center gap-2 rounded-xl bg-slate-200 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee/15 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
         >
           <Timer size={17} />
           Stop recording for {stopMinutes} min
@@ -1683,7 +1683,7 @@ export default function CameraPanel() {
           onClick={() => runCommand("pauseUploadsHold")}
           disabled={pending !== null || !settings.b2_upload_enabled}
           title="Recording goes on. The cloud clips wait in RAM and are uploaded when the pause ends."
-          className="flex items-center gap-2 rounded-xl bg-slate-200 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee/15 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
         >
           <Pause size={17} />
           Pause uploads {pauseMinutes} min, upload the clips afterwards
@@ -1694,7 +1694,7 @@ export default function CameraPanel() {
           onClick={() => runCommand("pauseUploadsSkip")}
           disabled={pending !== null || !settings.b2_upload_enabled}
           title="Recording goes on. The cloud clips of this time are deleted, so nothing is uploaded afterwards. The disk copy has everything."
-          className="flex items-center gap-2 rounded-xl bg-slate-200 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-coffee/15 px-4 py-3 text-sm font-semibold text-slate-800 disabled:opacity-50"
         >
           <Pause size={17} />
           Pause uploads {pauseMinutes} min, skip the clips
@@ -1770,7 +1770,7 @@ function CapabilityCard({
   detail,
 }) {
   return (
-    <div className="rounded-2xl bg-slate-50 p-4">
+    <div className="rounded-2xl bg-coffee/5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-sm font-semibold text-slate-900">
@@ -1811,7 +1811,7 @@ function NumberSetting({
   onChange,
 }) {
   return (
-    <label className="rounded-2xl bg-slate-50 p-4">
+    <label className="rounded-2xl bg-coffee/5 p-4">
       <span className="text-sm font-medium text-slate-700">
         {label}
       </span>
@@ -1824,7 +1824,7 @@ function NumberSetting({
           onChange={(event) =>
             onChange(Number(event.target.value))
           }
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+          className="w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2"
         />
 
         <span className="text-xs text-slate-500">
@@ -1842,7 +1842,7 @@ function TimeSetting({
   onChange,
 }) {
   return (
-    <label className="rounded-2xl bg-slate-50 p-4">
+    <label className="rounded-2xl bg-coffee/5 p-4">
       <span className="text-sm font-medium text-slate-700">
         {label}
       </span>
@@ -1853,7 +1853,7 @@ function TimeSetting({
         onChange={(event) =>
           onChange(event.target.value)
         }
-        className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+        className="mt-2 w-full rounded-xl border border-coffee/15 bg-ivory px-3 py-2 text-sm"
       />
     </label>
   );
@@ -1880,7 +1880,7 @@ function TextField({
         onChange={(event) =>
           onChange(event.target.value)
         }
-        className={`mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm ${
+        className={`mt-2 w-full rounded-xl border border-coffee/15 bg-coffee/5 px-3 py-2 text-sm ${
           mono ? "font-mono" : ""
         }`}
       />
@@ -1910,7 +1910,7 @@ function NumberField({
         onChange={(event) =>
           onChange(Number(event.target.value))
         }
-        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+        className="mt-2 w-full rounded-xl border border-coffee/15 bg-coffee/5 px-3 py-2 text-sm"
       />
     </label>
   );
@@ -1979,14 +1979,14 @@ const LIGHT_CLASSES = {
   green: "bg-emerald-500",
   amber: "bg-amber-400",
   red: "bg-red-500",
-  slate: "bg-slate-300",
+  slate: "bg-coffee/30",
 };
 
 const HOUR_CLASSES = {
   green: "bg-emerald-500",
   amber: "bg-amber-400",
   red: "bg-red-500",
-  unknown: "bg-slate-200",
+  unknown: "bg-coffee/15",
 };
 
 function hourColour(hour, expected) {
@@ -2028,7 +2028,7 @@ function CopyStatus({ title, subtitle, recorder, store, kind, segmentSeconds }) 
     : "";
 
   return (
-    <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+    <div className="mt-3 rounded-xl bg-coffee/5 p-3 text-xs text-slate-600">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`inline-block h-3 w-3 rounded-full ${LIGHT_CLASSES[light]}`} />
         <span className="font-semibold text-slate-900">{title}</span>

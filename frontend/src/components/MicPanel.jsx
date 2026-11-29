@@ -461,7 +461,7 @@ export default function MicPanel({ active }) {
   const storage = status?.storage;
 
   return (
-    <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="mt-8 rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm">
       {/*
         Until the passphrase is accepted, nothing on this tab says what
         it is: the owner does not want others who see the page to learn
@@ -469,7 +469,7 @@ export default function MicPanel({ active }) {
         "Over" for the same reason. Keep it that way.
       */}
       <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-coffee text-white">
           {gate === "open" ? <Mic size={23} /> : <Lock size={23} />}
         </div>
 
@@ -496,7 +496,7 @@ export default function MicPanel({ active }) {
       {(gate === "unset" || gate === "locked") && (
         <form
           onSubmit={submitPassphrase}
-          className="mt-6 max-w-md rounded-2xl border border-slate-200 bg-slate-50 p-5"
+          className="mt-6 max-w-md rounded-2xl border border-coffee/15 bg-coffee/5 p-5"
         >
           <div className="flex items-center gap-2 font-semibold text-slate-900">
             <Lock size={17} />
@@ -517,7 +517,7 @@ export default function MicPanel({ active }) {
             autoComplete={
               gate === "unset" ? "new-password" : "current-password"
             }
-            className="mt-4 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+            className="mt-4 w-full rounded-xl border border-coffee/30 bg-ivory px-3 py-2 text-sm"
           />
 
           {gate === "unset" && (
@@ -527,14 +527,14 @@ export default function MicPanel({ active }) {
               onChange={(event) => setTypedAgain(event.target.value)}
               placeholder="The same passphrase again"
               autoComplete="new-password"
-              className="mt-3 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-3 w-full rounded-xl border border-coffee/30 bg-ivory px-3 py-2 text-sm"
             />
           )}
 
           <button
             type="submit"
             disabled={gateBusy || typed.length === 0}
-            className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            className="mt-4 rounded-xl bg-coffee px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             {gate === "unset" ? "Set passphrase" : "Open"}
           </button>
@@ -567,11 +567,11 @@ export default function MicPanel({ active }) {
                   : "Switched off"}
             </span>
 
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
+            <span className="rounded-full bg-coffee/10 px-3 py-1 text-slate-700">
               Stored: {storage.used_mb} of {storage.ram_limit_mb} MB
             </span>
 
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
+            <span className="rounded-full bg-coffee/10 px-3 py-1 text-slate-700">
               RAM disk free: {storage.ram_free_mb} MB
             </span>
 
@@ -593,7 +593,7 @@ export default function MicPanel({ active }) {
             </p>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+          <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-coffee/5 p-4 text-sm text-slate-700">
             <span className="font-semibold text-slate-900">
               Live listening
             </span>
@@ -651,7 +651,7 @@ export default function MicPanel({ active }) {
               return (
                 <div
                   key={module.id}
-                  className="rounded-2xl border border-slate-200 p-5"
+                  className="rounded-2xl border border-coffee/15 p-5"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -683,7 +683,7 @@ export default function MicPanel({ active }) {
                       className={`rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50 ${
                         module.enabled
                           ? "bg-emerald-600 text-white"
-                          : "bg-slate-200 text-slate-700"
+                          : "bg-coffee/15 text-slate-700"
                       }`}
                     >
                       {module.enabled ? "On" : "Off"}
@@ -760,7 +760,7 @@ export default function MicPanel({ active }) {
                       }
                       placeholder="Room name"
                       maxLength={40}
-                      className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="min-w-0 flex-1 rounded-xl border border-coffee/30 px-3 py-2 text-sm"
                     />
 
                     <button
@@ -770,7 +770,7 @@ export default function MicPanel({ active }) {
                         pending !== null
                         || (names[module.id] ?? module.name) === module.name
                       }
-                      className="flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                      className="flex items-center gap-2 rounded-xl bg-coffee px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
                     >
                       <Save size={15} />
                       Save
@@ -796,7 +796,7 @@ export default function MicPanel({ active }) {
                       type="button"
                       onClick={() => openDownload(module)}
                       disabled={!stored}
-                      className="flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                      className="flex items-center gap-2 rounded-xl bg-coffee/10 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
                     >
                       <Download size={15} />
                       Download
@@ -806,7 +806,7 @@ export default function MicPanel({ active }) {
                       type="button"
                       onClick={() => removeModule(module)}
                       disabled={pending !== null}
-                      className="ml-auto flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50"
+                      className="ml-auto flex items-center gap-2 rounded-xl border border-coffee/15 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50"
                     >
                       <Trash2 size={15} />
                       Remove
@@ -815,7 +815,7 @@ export default function MicPanel({ active }) {
 
                   {isLive && (
                     <div className="mt-3">
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-2 overflow-hidden rounded-full bg-coffee/10">
                         <div
                           className="h-full bg-emerald-500 transition-all"
                           style={{
@@ -832,7 +832,7 @@ export default function MicPanel({ active }) {
                   )}
 
                   {downloadModule === module.id && stored && (
-                    <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm">
+                    <div className="mt-4 rounded-2xl bg-coffee/5 p-4 text-sm">
                       <p className="font-semibold text-slate-900">
                         What is stored (India time)
                       </p>
@@ -852,7 +852,7 @@ export default function MicPanel({ active }) {
                               onClick={() =>
                                 setRange(stretch.start, stretch.end)
                               }
-                              className="underline decoration-slate-300"
+                              className="underline decoration-coffee/40"
                             >
                               {clock(stretch.start)} to {clock(stretch.end)}
                             </button>
@@ -880,7 +880,7 @@ export default function MicPanel({ active }) {
                             onChange={(event) =>
                               setFromClock(event.target.value)
                             }
-                            className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2"
+                            className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
                           />
                         </label>
 
@@ -893,7 +893,7 @@ export default function MicPanel({ active }) {
                             onChange={(event) =>
                               setToClock(event.target.value)
                             }
-                            className="mt-1 block rounded-xl border border-slate-300 bg-white px-3 py-2"
+                            className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
                           />
                         </label>
 
@@ -906,7 +906,7 @@ export default function MicPanel({ active }) {
                                 const now = Date.now() / 1000;
                                 setRange(now - minutes * 60, now);
                               }}
-                              className="rounded-xl bg-white px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200"
+                              className="rounded-xl bg-ivory px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-coffee/15"
                             >
                               {label}
                             </button>
@@ -921,7 +921,7 @@ export default function MicPanel({ active }) {
                               )
                             }
                             disabled={stretches.length === 0}
-                            className="rounded-xl bg-white px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 disabled:opacity-50"
+                            className="rounded-xl bg-ivory px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-coffee/15 disabled:opacity-50"
                           >
                             Everything
                           </button>
@@ -936,7 +936,7 @@ export default function MicPanel({ active }) {
                             onChange={(event) =>
                               setFormat(event.target.value)
                             }
-                            className="rounded-xl border border-slate-300 bg-white px-3 py-2"
+                            className="rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
                           >
                             <option value="mp3">
                               MP3 (plays everywhere)
@@ -963,7 +963,7 @@ export default function MicPanel({ active }) {
                           type="button"
                           onClick={() => download(module)}
                           disabled={pending !== null}
-                          className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                          className="flex items-center gap-2 rounded-xl bg-coffee px-4 py-2 font-semibold text-white disabled:opacity-50"
                         >
                           <Download size={15} />
                           {pending === `download-${module.id}`
@@ -984,7 +984,7 @@ export default function MicPanel({ active }) {
           </div>
 
           {settings && (
-            <div className="mt-6 rounded-2xl border border-slate-200 p-5">
+            <div className="mt-6 rounded-2xl border border-coffee/15 p-5">
               <h3 className="font-semibold text-slate-900">Settings</h3>
 
               <label className="mt-4 flex items-center gap-3 text-sm text-slate-700">
@@ -1017,7 +1017,7 @@ export default function MicPanel({ active }) {
                             [key]: event.target.value,
                           })
                         }
-                        className="w-24 rounded-xl border border-slate-300 px-3 py-2"
+                        className="w-24 rounded-xl border border-coffee/30 px-3 py-2"
                       />
                       <span className="text-slate-500">{unit}</span>
                     </div>
@@ -1038,7 +1038,7 @@ export default function MicPanel({ active }) {
                 type="button"
                 onClick={saveSettings}
                 disabled={pending !== null}
-                className="mt-4 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                className="mt-4 flex items-center gap-2 rounded-xl bg-coffee px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
               >
                 <Save size={17} />
                 Save settings

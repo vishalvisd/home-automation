@@ -269,6 +269,18 @@ Checked on the Mac with pretend services (`tests/check_public_ip.py`),
 and the real services answered from the Mac with an IPv4 and an IPv6
 address. Not yet seen on the Pi.
 
+## Colours of the page (29 Nov 2026)
+
+| Decision | Reason |
+|---|---|
+| The page uses two colours only: light ivory `#faf3eb` and coffee brown `#6F4E37`. Text stays blackish | Owner's choice |
+| Green, amber and red stay where they signal a state: recording, online, Relay ON, warnings, errors, the router kill-switch box | Asked and confirmed by the owner. Without them a warning would look like everything else |
+| Borders, inner panels and quiet chips are light tints of the brown, not a third colour | To keep to the two colours |
+| The video area in Live View stays black | It is the picture's own backdrop |
+
+It changes the look only; no function is touched. The downloader on
+the Mac and the Android app's own address screen keep their colours.
+
 ## Android app (23 Nov 2026)
 
 The owner wants one tap on the phone to show the four cameras, without

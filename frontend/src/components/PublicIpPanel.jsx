@@ -149,9 +149,9 @@ export default function PublicIpPanel({ active }) {
   const now = new Date().toISOString();
 
   return (
-    <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="mt-8 rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm">
       <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-white">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-coffee text-white">
           <Globe size={23} />
         </div>
 
@@ -176,7 +176,7 @@ export default function PublicIpPanel({ active }) {
       )}
 
       {status && (
-        <div className="mt-6 rounded-2xl bg-slate-50 p-4">
+        <div className="mt-6 rounded-2xl bg-coffee/5 p-4">
           {current ? (
             <>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -207,7 +207,7 @@ export default function PublicIpPanel({ active }) {
               type="button"
               onClick={checkNow}
               disabled={checking}
-              className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-50"
+              className="flex items-center gap-2 rounded-xl bg-coffee px-4 py-2 font-semibold text-white disabled:opacity-50"
             >
               <RefreshCw size={15} className={checking ? "animate-spin" : ""} />
               {checking ? "Looking..." : "Check now"}
@@ -227,7 +227,7 @@ export default function PublicIpPanel({ active }) {
           )}
 
           {every && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 text-sm">
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-coffee/15 pt-4 text-sm">
               <span className="text-slate-600">Look every</span>
 
               <input
@@ -237,7 +237,7 @@ export default function PublicIpPanel({ active }) {
                 onChange={(event) =>
                   setDraft({ ...every, amount: event.target.value })
                 }
-                className="w-20 rounded-xl border border-slate-300 bg-white px-3 py-2"
+                className="w-20 rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
                 aria-label="How often the Pi looks"
               />
 
@@ -246,7 +246,7 @@ export default function PublicIpPanel({ active }) {
                 onChange={(event) =>
                   setDraft({ ...every, unit: event.target.value })
                 }
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2"
+                className="rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
                 aria-label="Unit"
               >
                 <option value="seconds">seconds</option>
@@ -258,7 +258,7 @@ export default function PublicIpPanel({ active }) {
                 type="button"
                 onClick={saveEvery}
                 disabled={!draft || saving}
-                className="rounded-xl bg-white px-4 py-2 font-semibold text-slate-700 ring-1 ring-slate-200 disabled:opacity-50"
+                className="rounded-xl bg-ivory px-4 py-2 font-semibold text-slate-700 ring-1 ring-coffee/15 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save"}
               </button>
@@ -299,7 +299,7 @@ export default function PublicIpPanel({ active }) {
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-coffee/10">
                   {past.map((entry, index) => (
                     <tr key={entry.detected_at + entry.ipv4}>
                       <td className="py-2 pr-4 font-mono font-semibold text-slate-900">

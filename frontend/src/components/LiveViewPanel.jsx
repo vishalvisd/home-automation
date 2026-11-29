@@ -173,7 +173,7 @@ export default function LiveViewPanel({ active }) {
   }, [showingPlayers]);
 
   return (
-    <section className="mt-8 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8">
+    <section className="mt-8 rounded-3xl bg-ivory p-6 shadow-sm ring-1 ring-coffee/15 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
@@ -190,7 +190,7 @@ export default function LiveViewPanel({ active }) {
             the cloud.
           </p>
 
-          <div className="mt-3 inline-flex rounded-xl border border-slate-300 bg-white p-1 text-sm font-semibold">
+          <div className="mt-3 inline-flex rounded-xl border border-coffee/30 bg-ivory p-1 text-sm font-semibold">
             {[
               ["main", "Main stream"],
               ["sub", "Sub stream"],
@@ -201,8 +201,8 @@ export default function LiveViewPanel({ active }) {
                 onClick={() => chooseQuality(value)}
                 className={`rounded-lg px-3 py-1.5 ${
                   quality === value
-                    ? "bg-slate-950 text-white"
-                    : "text-slate-600 hover:bg-slate-100"
+                    ? "bg-coffee text-white"
+                    : "text-slate-600 hover:bg-coffee/10"
                 }`}
               >
                 {label}
@@ -215,7 +215,7 @@ export default function LiveViewPanel({ active }) {
           <button
             type="button"
             onClick={refresh}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-coffee/30 bg-ivory"
             aria-label="Refresh status"
           >
             <RefreshCw size={16} />
@@ -225,7 +225,7 @@ export default function LiveViewPanel({ active }) {
             type="button"
             onClick={resync}
             disabled={syncing}
-            className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-xl border border-coffee/30 bg-ivory px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50"
           >
             {syncing ? (
               <LoaderCircle size={16} className="animate-spin" />
@@ -274,7 +274,7 @@ export default function LiveViewPanel({ active }) {
           {cameras.map((camera) => (
             <label
               key={camera.key}
-              className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              className="flex items-center gap-2 rounded-xl border border-coffee/15 px-3 py-2 text-sm"
             >
               <input
                 type="checkbox"

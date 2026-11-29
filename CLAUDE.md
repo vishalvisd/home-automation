@@ -204,6 +204,19 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - `tests/check_public_ip.py` checks it on the Mac with pretend
   services.
 
+## Colours of the page that are deliberate
+
+- The page uses two colours, by the owner's choice (29 Nov 2026):
+  light ivory `#faf3eb` for surfaces and coffee brown `#6F4E37` for
+  the banner, the selected tab, main buttons and icon squares. They
+  are `ivory` and `coffee` in `frontend/src/index.css`; borders and
+  quiet areas are light tints of the brown (`bg-coffee/5`,
+  `border-coffee/15`).
+- Text stays blackish (`text-slate-...`); on brown it is ivory or white.
+- Green, amber and red are used only where they signal a state
+  (recording, a warning, an error, the router kill switch, Relay ON).
+  Do not bring in other colours.
+
 ## Live view
 
 - Browser live view is served by go2rtc, a separate systemd service on
