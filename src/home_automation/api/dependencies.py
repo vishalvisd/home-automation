@@ -45,6 +45,7 @@ from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
 from home_automation.services.passphrase_service import PassphraseService
+from home_automation.services.public_ip_service import PublicIpService
 from home_automation.services.system_status_service import SystemStatusService
 
 
@@ -135,6 +136,20 @@ def get_system_status_service(
     request: Request,
 ) -> SystemStatusService:
     return request.app.state.system_status_service
+
+
+def get_public_ip_service(
+    request: Request,
+) -> PublicIpService:
+    service = getattr(request.app.state, "public_ip_service", None)
+
+    if service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="The public address watcher did not start. See the backend log.",
+        )
+
+    return service
 
 
 def get_router_restart_service(

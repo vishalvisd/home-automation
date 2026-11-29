@@ -4,6 +4,7 @@ import AutomationsPanel from "./components/AutomationsPanel";
 import CameraPanel from "./components/CameraPanel";
 import LiveViewPanel from "./components/LiveViewPanel";
 import MicPanel from "./components/MicPanel";
+import PublicIpPanel from "./components/PublicIpPanel";
 import RecordingsPanel from "./components/RecordingsPanel";
 import RelayCard from "./components/RelayCard";
 import SystemBanner from "./components/SystemBanner";
@@ -38,6 +39,10 @@ const TABS = [
   {
     key: "automations",
     label: "Automations",
+  },
+  {
+    key: "publicip",
+    label: "Public IP",
   },
 ];
 
@@ -167,6 +172,16 @@ export default function App() {
           }
         >
           <AutomationsPanel />
+        </div>
+
+        <div
+          className={
+            activeTab === "publicip"
+              ? "block"
+              : "hidden"
+          }
+        >
+          <PublicIpPanel active={activeTab === "publicip"} />
         </div>
 
         <footer className="mt-8 text-center text-xs text-slate-500">

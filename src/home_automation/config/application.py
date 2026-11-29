@@ -63,3 +63,12 @@ MIC_STORAGE_DIRECTORY = Path("/dev/shm/home-automation/mics")
 # The port every module calls. The firmware has the Pi's address and
 # this number built in; change both together.
 MIC_LISTEN_PORT = 3334
+
+# The home's public internet address: the present one and the last
+# changes. RAM only, by the owner's choice: it survives a backend
+# restart and is lost when the Pi restarts or loses power.
+PUBLIC_IP_STATE_FILE = Path("/dev/shm/home-automation/public_ip.json")
+# How often it is looked for, set in the Public IP tab. Kept with the
+# other settings so a Pi restart does not put it back; written only
+# when the owner changes it.
+PUBLIC_IP_SETTINGS_FILE = RUNTIME_DIRECTORY / "public_ip.json"

@@ -1242,12 +1242,51 @@ tests/check_system_status.py checks it on the Mac with a pretend /proc
 and /sys; with --serve it is a stand-in backend whose figures move, for
 looking at the banner in a browser.
 
+Public IP tab: the home's public address
+
+The Public IP tab shows the address the internet provider gives the
+home now, and the 20 before it with the time each was noticed and how
+long it was held, so the owner can see how often it changes.
+
+A thread in the backend (PublicIpService) asks a small service on the
+internet for the Pi's IPv4 address at backend start and then once an
+hour. "Look every" in the tab sets another time, from 10 seconds to 6
+hours; it is used at once and kept in runtime/public_ip.json, which is
+written only when it is changed. If the answer differs from the last one noted, a new entry is
+written and the IPv6 address of that moment is asked for and noted
+beside it. If it is the same, nothing happens. IPv6 is not watched by
+itself. The router cannot be asked instead: the provider seems to share
+one address between customers, so the router knows only an inner one.
+
+The services, fixed in public_ip_service.py: api.ipify.org, then
+ipv4.icanhazip.com for IPv4; api6.ipify.org, then ipv6.icanhazip.com
+for IPv6. An answer that is not a proper address of the right kind is
+refused. If none answers, nothing is noted and the tab shows why.
+
+The list is one small file on the RAM disk,
+/dev/shm/home-automation/public_ip.json; nothing is written to the
+system drive. It survives a backend restart and is lost when the Pi
+restarts or loses power. A change is noticed up to one such wait late,
+and one that comes and goes within it is missed. At 10 seconds the Pi
+asks the outside service 8,640 times a day; such a service may start to
+refuse a caller that asks this often, and the tab then shows why.
+
+GET  /api/public-ip         the present address, the 20 before it, the
+                            last check
+POST /api/public-ip/check   look now; a check made less than a minute
+                            ago is not made again
+PUT  /api/public-ip/settings   {"check_seconds": 3600}: how often to
+                            look, 10 to 21600
+
+No passphrase, by the owner's choice. tests/check_public_ip.py checks
+it on the Mac with pretend services.
+
 Opening the page on a chosen tab, and the Android app
 
 The page starts on Relay Controls. An address that ends in "?tab=" and a
 tab key starts it on that tab instead: http://<pi>:8000/?tab=live opens
-Live View. The keys are relays, cameras, live, recordings, watering, mics
-and automations;
+Live View. The keys are relays, cameras, live, recordings, watering, mics,
+automations and publicip;
 any other value is ignored.
 
 The android/ folder holds a small Android app, visd-HA, that shows this
@@ -1493,6 +1532,9 @@ API summary
 System
 
 GET  /api/system/status
+GET  /api/public-ip
+POST /api/public-ip/check
+PUT  /api/public-ip/settings
 
 Health
 

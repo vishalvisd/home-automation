@@ -186,6 +186,24 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - `tests/check_system_status.py` checks it on the Mac with a pretend
   `/proc` and `/sys`.
 
+## Public IP watcher that is deliberate
+
+- `PublicIpService` asks an outside service for the home's IPv4
+  address once an hour and notes a change, with the IPv6 address of
+  that moment beside it. IPv6 is not watched by itself. The Public IP
+  tab shows the present address and the 20 before it.
+- The list lives on the RAM disk only
+  (`/dev/shm/home-automation/public_ip.json`). Never write it to the
+  system drive; losing it at a Pi restart is accepted.
+- How often it looks is the owner's setting in the tab, 10 seconds to
+  6 hours, one hour by default (`runtime/public_ip.json`). Do not add
+  other triggers besides the tab's "Check now" button.
+- It must never stop the backend: if it cannot start, the backend
+  runs without it.
+- No passphrase, by the owner's choice (29 Nov 2026).
+- `tests/check_public_ip.py` checks it on the Mac with pretend
+  services.
+
 ## Live view
 
 - Browser live view is served by go2rtc, a separate systemd service on
@@ -316,7 +334,7 @@ src/home_automation/
   services/   long-lived services (relays, watering, cameras, upload,
               room microphones)
 frontend/src/ React UI (tabs: relays, cameras, live view, recordings,
-              watering, microphones, automations)
+              watering, microphones, automations, public IP)
 scripts/      Pi setup and update scripts, go2rtc install, LAN camera finder
 automation_templates/  default standalone automation scripts
 downloader/   local Mac/Windows app for the uploaded clips (own venv and UI)

@@ -249,6 +249,26 @@ browser against a stand-in. Not known until it runs on the Pi: whether
 this Pi's system offers the low-voltage reading (it is left out if
 not), and what one answer costs there (0.4 ms on the Mac).
 
+## Public IP tab (29 Nov 2026)
+
+The owner wants to see how often the internet provider changes the
+home's public address.
+
+| Decision | Reason |
+|---|---|
+| A tab "Public IP" shows the present address and the 20 before it, each with the time it was noticed | Owner's design |
+| The Pi looks once an hour, and at backend start. A changed address is a new entry; the same address does nothing | Owner's design. Accepted with it: a change shows up to an hour late, and one that comes and goes within the hour is missed |
+| The address is asked from a small outside service, with a second one as fallback | The router knows only an inner address, as the provider seems to share one address between customers |
+| IPv4 is what is watched. The IPv6 address is noted beside each IPv4 change and not watched by itself | Owner's choice |
+| The list is a small file on the RAM disk, never on the system drive. Lost when the Pi restarts or loses power | Owner's choice. On the RAM disk rather than in the backend's memory, so that an update does not empty it |
+| No passphrase on the tab | Owner's choice, told that anyone who opens the page from outside can read the addresses |
+| "Look every" in the tab sets how often the Pi looks: 10 seconds to 6 hours, one hour by default, used at once (owner, 29 Nov 2026) | Owner's request. This one setting is kept with the other settings on the system drive (`runtime/public_ip.json`), written only when it is changed, so a Pi restart does not put it back to one hour. The list itself stays in RAM |
+| A "Check now" button in the tab, at most one look a minute | Added by the assistant, so the tab can be tried without waiting an hour |
+
+Checked on the Mac with pretend services (`tests/check_public_ip.py`),
+and the real services answered from the Mac with an IPv4 and an IPv6
+address. Not yet seen on the Pi.
+
 ## Android app (23 Nov 2026)
 
 The owner wants one tap on the phone to show the four cameras, without

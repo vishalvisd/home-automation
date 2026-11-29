@@ -10,6 +10,7 @@ from home_automation.api.routes import (
     cameras,
     health,
     mics,
+    public_ip,
     recordings,
     relays,
     system,
@@ -32,6 +33,8 @@ from home_automation.config.application import (
     MIC_PASSPHRASE_FILE,
     MIC_SETTINGS_FILE,
     MIC_STORAGE_DIRECTORY,
+    PUBLIC_IP_SETTINGS_FILE,
+    PUBLIC_IP_STATE_FILE,
     WATERING_SCHEDULE_STATE_FILE,
     WATERING_SETTINGS_FILE,
     BACKBLAZE_CREDENTIALS_FILE,
@@ -63,6 +66,7 @@ from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
 from home_automation.services.passphrase_service import PassphraseService
+from home_automation.services.public_ip_service import PublicIpService
 from home_automation.services.recording_stats_service import (
     RecordingStatsService,
 )
@@ -236,6 +240,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         camera_settings_service,
     )
 
+    public_ip_service = _start_public_ip(app)
+
     watering_scheduler_service.start()
     camera_preset_service.start()
     archive_service.start()
@@ -249,6 +255,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
 
     finally:
+        if public_ip_service is not None:
+            public_ip_service.stop()
+
         _stop_microphones(mic_receiver_service, mic_store_service)
         camera_recorder_service.shutdown()
         camera_preset_service.stop()
@@ -316,6 +325,31 @@ def _start_microphones(
     return mic_receiver_service, mic_store_service
 
 
+def _start_public_ip(app: FastAPI) -> PublicIpService | None:
+    """
+    Start the watcher of the home's public address. If it cannot
+    start, the backend runs without it.
+    """
+
+    app.state.public_ip_service = None
+
+    try:
+        service = PublicIpService(
+            PUBLIC_IP_STATE_FILE,
+            settings_file=PUBLIC_IP_SETTINGS_FILE,
+        )
+        service.start()
+    except Exception:
+        LOGGER.exception(
+            "The public address watcher could not be started; the rest "
+            "of the backend runs without it"
+        )
+        return None
+
+    app.state.public_ip_service = service
+    return service
+
+
 def _stop_microphones(
     mic_receiver_service: MicReceiverService | None,
     mic_store_service: MicStoreService | None,
@@ -358,6 +392,7 @@ def create_app() -> FastAPI:
     application.include_router(cameras.router)
     application.include_router(recordings.router)
     application.include_router(system.router)
+    application.include_router(public_ip.router)
     application.include_router(mics.router)
     # Mount the compiled React application last so API routes and
     # FastAPI documentation routes continue to take precedence.
