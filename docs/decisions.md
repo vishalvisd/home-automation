@@ -474,6 +474,23 @@ aside.
 | The length over which the password is asked is a setting in the CCTV tab, 60 minutes by default | The owner's figure; a setting so that it is not fixed in the code |
 | The list of days for the calendar is kept in RAM beside the waiting clips, not only in the backend's memory | So an update of the backend does not empty the calendar until the next batch. Added by the assistant |
 
+### Hours from the calendar, 6 Dec 2026
+
+After seeing the calendar on the Pi the owner asked for two things:
+a click on a marked day shows that day's hours, and the "Show what
+is stored" button goes. He accepts that every such click wakes the
+disk. Built in the page only; the Pi's side is unchanged.
+
+| Choice of the assistant, his to overrule | Why |
+|---|---|
+| The button stays for the cloud copy | There is no calendar for the cloud, so nothing else would show its hours |
+| The button also stays for the disk copy while the list of days is empty (after a Pi restart, until the first batch) | Otherwise the hours could not be shown at all in that half hour |
+| Opening the tab does not show today's hours by itself | That would wake the disk at every visit |
+| A day typed in the Day field is looked at only if the list holds it | So the disk is not woken for a day it does not have |
+| With hours on show, choosing another camera shows that camera's hours | Otherwise the hours vanish and the day must be clicked again |
+
+Tried in a browser against the stand-in. Not seen on the Pi yet.
+
 ### Downloads and calendar, built 6 Dec 2026
 
 Written and checked on the Mac (`tests/check_recordings.py`): the disk

@@ -137,7 +137,7 @@ function shortDay(day) {
 // A month with the days the disk copy holds for one camera marked.
 // The list is the one the last batch noted, so showing it does not
 // wake the disk.
-function DaysCalendar({ days, readAt, day, onPick }) {
+function DaysCalendar({ days, readAt, day, busy, onPick }) {
   const [month, setMonth] = useState(() => day.slice(0, 7));
 
   // A day typed in the date field brings its month into view.
@@ -220,7 +220,7 @@ function DaysCalendar({ days, readAt, day, onPick }) {
             <button
               key={date}
               type="button"
-              disabled={!has}
+              disabled={!has || busy}
               onClick={() => onPick(date)}
               aria-label={`${index + 1} ${MONTHS[number - 1]}: ${has ? "recordings on the disk" : "nothing on the disk"}`}
               aria-pressed={chosen && has}
@@ -239,9 +239,9 @@ function DaysCalendar({ days, readAt, day, onPick }) {
       </div>
 
       <p className="mt-3 text-xs text-slate-500">
-        Brown days have recordings; pick one to choose it. As the Pi
-        found it at the last batch, at {clock(readAt).slice(0, 5)} on{" "}
-        {shortDay(readAt.slice(0, 10))}.
+        Brown days have recordings; pick one to see its hours, which
+        wakes the disk. As the Pi found it at the last batch, at{" "}
+        {clock(readAt).slice(0, 5)} on {shortDay(readAt.slice(0, 10))}.
       </p>
     </div>
   );
@@ -265,6 +265,9 @@ export default function RecordingsPanel({ active }) {
   const [started, setStarted] = useState(null);
 
   const linkRef = useRef(null);
+  // Counts the looks at a day, so an answer that was overtaken by a
+  // newer pick is dropped.
+  const lookRef = useRef(0);
 
   async function refreshStatus() {
     try {
@@ -323,18 +326,29 @@ export default function RecordingsPanel({ active }) {
     }
   }
 
-  async function showDay() {
+  // The day and camera can be handed in, for a pick that the page
+  // has not taken in yet.
+  async function showDay(forDay = day, forCamera = camera) {
+    const look = ++lookRef.current;
+
     setPending("day");
     forget();
 
     try {
-      const clips = await getDayClips(source, camera, day);
-      setShown({ source, camera, day, clips });
+      const clips = await getDayClips(source, forCamera, forDay);
+
+      if (look === lookRef.current) {
+        setShown({ source, camera: forCamera, day: forDay, clips });
+      }
     } catch (problem) {
-      setShown(null);
-      setError(problem.message);
+      if (look === lookRef.current) {
+        setShown(null);
+        setError(problem.message);
+      }
     } finally {
-      setPending(null);
+      if (look === lookRef.current) {
+        setPending(null);
+      }
     }
   }
 
@@ -413,6 +427,12 @@ export default function RecordingsPanel({ active }) {
   }, [longest]);
 
   const diskDays = status?.disk_days;
+  const daysOnDisk = diskDays?.cameras?.[camera] || [];
+  // With the calendar a pick shows the hours by itself. Where there
+  // is no calendar (the cloud copy, or the disk before the first
+  // batch after a Pi restart) the button does it.
+  const calendar = source === "disk" && Boolean(diskDays?.read_at);
+  const otherWork = pending === "check" || pending === "ticket";
 
   const dayShown =
     shown
@@ -589,8 +609,14 @@ export default function RecordingsPanel({ active }) {
           <select
             value={camera}
             onChange={(event) => {
-              setCamera(event.target.value);
+              const next = event.target.value;
+
+              setCamera(next);
               forget();
+
+              if (calendar && dayShown && shown.clips.length > 0) {
+                showDay(day, next);
+              }
             }}
             className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
           >
@@ -609,34 +635,51 @@ export default function RecordingsPanel({ active }) {
             value={day}
             max={indiaToday()}
             onChange={(event) => {
-              setDay(event.target.value);
+              const next = event.target.value;
+
+              setDay(next);
               forget();
+
+              // A day the disk does not hold is not asked for, so
+              // the disk is not woken for nothing.
+              if (calendar && daysOnDisk.includes(next)) {
+                showDay(next);
+              }
             }}
             className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
           />
         </label>
 
-        <button
-          type="button"
-          onClick={showDay}
-          disabled={pending !== null || !camera || !day || !sourceState?.available}
-          className="flex items-center gap-2 rounded-xl bg-ivory px-4 py-2 font-semibold text-slate-700 ring-1 ring-coffee/15 disabled:opacity-50"
-        >
-          <Search size={15} />
-          {pending === "day" ? "Looking..." : "Show what is stored"}
-        </button>
+        {!calendar && (
+          <button
+            type="button"
+            onClick={() => showDay()}
+            disabled={pending !== null || !camera || !day || !sourceState?.available}
+            className="flex items-center gap-2 rounded-xl bg-ivory px-4 py-2 font-semibold text-slate-700 ring-1 ring-coffee/15 disabled:opacity-50"
+          >
+            <Search size={15} />
+            {pending === "day" ? "Looking..." : "Show what is stored"}
+          </button>
+        )}
       </div>
 
       {source === "disk" && diskDays && camera && (
         <DaysCalendar
-          days={diskDays.cameras[camera] || []}
+          days={daysOnDisk}
           readAt={diskDays.read_at}
           day={day}
+          busy={otherWork}
           onPick={(picked) => {
             setDay(picked);
-            forget();
+            showDay(picked);
           }}
         />
+      )}
+
+      {calendar && pending === "day" && !dayShown && (
+        <p className="mt-4 text-sm text-slate-600">
+          Waking the disk and looking at the day...
+        </p>
       )}
 
       {dayShown && (

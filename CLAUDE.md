@@ -176,6 +176,11 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   holds. It comes from the list the last batch noted
   (`ArchiveService.known_days`, kept in RAM beside the waiting clips),
   so it never wakes the disk and is as old as the last batch.
+- A click on a marked day shows its hours and wakes the disk, by the
+  owner's choice (6 Dec 2026). Opening the tab or choosing the disk
+  copy must not wake it. "Show what is stored" stays only where
+  there is no calendar: the cloud copy, and the disk copy before
+  the first batch.
 - A download from the disk copy keeps the disk awake only while it
   runs (`ArchiveService.stay_awake`). Never leave the disk spinning
   for the tab's sake.

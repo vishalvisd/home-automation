@@ -1202,12 +1202,17 @@ stretch it was given for, for one minute. The three figures are
 settings in the CCTV tab.
 
 The calendar. With the disk copy chosen the tab shows a month per
-camera with the days the disk holds marked; picking a day chooses it.
+camera with the days the disk holds marked. Picking a marked day
+shows its hours at once, which wakes the disk; so does choosing such
+a day in the Day field, or another camera while hours are on show. A
+day the list does not hold is not asked for. The "Show what is
+stored" button is there only where there is no calendar: for the
+cloud copy, and for the disk copy while the list is empty.
 The list is the one the last batch noted (ArchiveService.known_days,
 kept in /dev/shm/home-automation/archive/disk_days.json beside the
-waiting clips), so showing it never wakes the disk. It is as old as
-the last batch, survives a backend restart, and is empty after a Pi
-restart until the first batch.
+waiting clips), so showing the calendar itself never wakes the disk.
+It is as old as the last batch, survives a backend restart, and is
+empty after a Pi restart until the first batch.
 
 The disk is kept awake while a download reads from it (stay_awake in
 ArchiveService) and is parked a few minutes afterwards as after any
