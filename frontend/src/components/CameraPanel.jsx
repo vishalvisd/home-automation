@@ -1008,7 +1008,7 @@ export default function CameraPanel() {
           />
 
           <NumberSetting
-            label="Recordings tab: downloads of the disk copy, and of the cloud copy, may each ask for"
+            label="Recordings tab: downloads of the cloud copy together may ask for (the disk copy has no limit)"
             value={settings.recordings_limit_minutes}
             suffix="minutes of video"
             min={1}
@@ -1024,6 +1024,16 @@ export default function CameraPanel() {
             min={1}
             onChange={(value) =>
               updateSetting("recordings_limit_window_minutes", value)
+            }
+          />
+
+          <NumberSetting
+            label="Recordings tab: the admin password is asked for a download longer than"
+            value={settings.recordings_password_over_minutes}
+            suffix="minutes"
+            min={1}
+            onChange={(value) =>
+              updateSetting("recordings_password_over_minutes", value)
             }
           />
         </div>

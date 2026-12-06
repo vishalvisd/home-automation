@@ -17,12 +17,12 @@ rebuilt.
 | Pi address | 192.168.1.31 wired (DHCP). API on :8000, go2rtc on :1984. Clock is UTC; clip names and the UI use Asia/Kolkata. |
 | Pi power | 45 W phone charger. A 15.5 W one browned out. |
 | UPS | 600 VA desktop UPS for the Pi, cameras and router. Nothing tells the Pi when the battery is low. |
-| Main router | ZTE F670L at 192.168.1.5. DHCP bindings are made in its admin page. Internet 100 Mbps. |
+| Main router | ZTE F670L at 192.168.1.5. DHCP bindings are made in its admin page. Internet 100 Mbps. Asked for the name of an address (6 Dec 2026, from the Mac), it answers with the address itself, so device names cannot be had from it without its login. |
 | Internet line | Basic unlimited 100 Mbps plan, no fixed public address; it can change at any time (owner). Checked from the Mac on 25 Nov 2026: a trace to the public address is passed on by the ZTE, which suggests the provider shares one address between customers. Not confirmed on the ZTE's own page. The line also has IPv6. |
 | Remote access | Tailscale Funnel on the Pi, machine name `visd-ha`, set up with `scripts/install_tailscale.sh` (see `SETUP_PI.md`). Public port 443 only: `/` goes to the page on :8000, `/api/ws` to go2rtc's video connection on :1984. `sudo tailscale funnel status` on the Pi shows the address. Key expiry for the Pi must be disabled on Tailscale's site. Installed on 25 Nov 2026 on the owner's existing Tailscale account. Measured that evening from the Mac through the relay: the page and the video connection work; go2rtc's own addresses (`/api/config`, `/api/streams`) answer 404; the four main streams arrived at 4.8 Mbit/s together against 5.2 directly at home, the four sub streams at 1.1 Mbit/s; video starts after about 2 seconds against under 1 at home. The owner then opened it on his phone on mobile data and it works, and he disabled key expiry for `visd-ha` on Tailscale's site (25 Nov 2026). The Android app with both addresses was tried by the owner on home Wi-Fi and on mobile data and opens on both (25 Nov 2026). |
 | Access points | D-Link DIR-615 at 192.168.1.7, TP-Link Deco at 192.168.1.14. Wi-Fi names as told by the owner on 28 Nov 2026: `visdgx5ghz_EXT` is the access point at 192.168.1.7 (no router binding); `visd2f_2.4ghz` is a TP-Link TL-WR841N at 192.168.1.9 (router binding, which the owner thinks is not needed). |
 | Router bindings | The ZTE holds 10 DHCP bindings. All 10 were used until 28 Nov 2026, when the owner removed the two of the microphone modules, so 8 are used. The Pi's binding is the one that must always stay. |
-| USB disk | Toshiba MQ01UBD100 1 TB 2.5", bus powered, ext4, label `cctv`. Mounted at `/mnt/cctv` only during batches. Parks with `hdparm -y`. SMART needs `-d sat,16`. `hdparm -C` lies on this enclosure; use `smartctl -d sat,16 -n standby -i`. |
+| USB disk | Toshiba MQ01UBD100 1 TB 2.5", bus powered, ext4, label `cctv`. Mounted at `/mnt/cctv` only during batches. Holds the cameras' main streams in `camN/` and, since 6 Dec 2026, the room microphones' sound in `mics/<module>/`. Parks with `hdparm -y`. SMART needs `-d sat,16`. `hdparm -C` lies on this enclosure; use `smartctl -d sat,16 -n standby -i`. |
 | Relay board, watering | See `README.md`. The camera power relay (IN3) exists but the current cameras are powered separately. |
 
 ### Development Mac
@@ -175,6 +175,17 @@ password is written here or anywhere in the repository.
 | Firmware on 28 Nov 2026 | `mic-module-1` (from `firmware/mic_module`), flashed that evening | `mic-module-1`, flashed that evening |
 | Installed | 21 Nov 2026 | 28 Nov 2026 |
 
+A third module, `esp32-mic-b450`, was built on 5 and 6 Dec 2026: a
+38-pin ESP32-WROOM-32 dev board with a one-microphone board (pins in
+the order VCC, GND, LR, WS, SD, SCK; LR soldered to GND). Firmware
+`mic-module-1`, flashed 5 Dec. Wi-Fi signal about -61 dBm. On the
+38-pin board GPIO 14 and 32 are on the left side and GPIO 15 on the
+right; the pin beside "5V" is printed GND on many of these boards but
+is GPIO 11, so ground is taken from another GND pin. On 6 Dec its
+microphone pins touched 5 V lines of a neighbouring board; it read
+level 0, then came back. Treat that microphone as suspect. An INMP441
+board is ordered as a replacement (same wiring, 3.3 V only).
+
 Wiring, the same on every module: microphone VDD to 3V3, GND to GND,
 SCK to GPIO 14, WS to GPIO 15, SD to GPIO 32 (and L/R to GND on the
 one-microphone board). The blue LED on GPIO 2 is steady when Wi-Fi is
@@ -187,6 +198,33 @@ binding until 28 Nov 2026.) To find a module's present address, for its
 log on port 23 or an update over Wi-Fi: Arduino IDE lists it by name
 under the network ports, and the router's client list shows it by its
 name.
+
+### Sound lost over Wi-Fi (measured 6 Dec 2026)
+
+The owner heard many breaks in the sound of every module. The breaks
+are sound the module never sent; the Pi stores each as silence. Each
+module counts it (`dropped` in its log on port 23, "Sound lost on the
+way" in the page). Read from the modules' logs and by ping from the
+Mac that afternoon, all three on firmware `mic-module-1`:
+
+| Module | Wi-Fi signal | Sound being lost | Lost since its start | Ping while sending | Ping while quiet |
+|---|---|---|---|---|---|
+| `esp32-mic-b450` | -62 dBm | none in 10 s | about 4 % of 10 minutes | 7 to 20 ms | 5 ms |
+| `esp32-mic-9dd0` | -68 dBm | about 18 % | 23 % of 5.7 days | 150 to 360 ms | 9 ms |
+| `esp32-mic-2f20` | -73 dBm | about 70 % | 65 % of 2.7 days | 450 to 500 ms | 10 ms |
+
+"Quiet" was with the main microphone switch off, which closes the
+Pi's port so no module sends sound. (The switch on one module does not
+stop it sending; the Pi only ignores it.) The Mac reached the Pi and
+the main router in about 5 ms throughout.
+
+So the access points are not at fault. A module on a weak link
+overloads its own Wi-Fi by sending one small packet for every 16 ms of
+sound, 62 a second, and gave a block up after a quarter of a second.
+It also keeps the Wi-Fi channel busy for the rest of the house.
+Firmware `mic-module-2` changes how the sound is sent (see
+`docs/decisions.md`, "Room microphones"). On module 2 it ended the
+loss the same day: none lost at -73 dBm, ping 24 ms while sending.
 
 Known hardware faults, from the trial:
 
@@ -315,7 +353,10 @@ Room microphones, measured on 28 Nov 2026 on a recording from each
 module: Opus at 32 kbps needs about 12 MB an hour per module, so the
 2 hours kept are about 25 MB per module and about 100 MB for four
 (limit 120 MB). Raw sound would be 115 MB an hour per module, FLAC 28
-to 31. Encoding one module costs about 2 % of one core of the Pi.
+to 31. Encoding one module costs about 2 % of one core of the Pi. On
+the USB disk that is about 290 MB a day per module, so about 1.2 GB a
+day for four (worked out from the 12 MB an hour, not measured on the
+disk).
 
 - Each Backblaze account has 10 GB free; a day's cloud copy goes to one
   account, so the daily cloud total should stay under 10 GB.

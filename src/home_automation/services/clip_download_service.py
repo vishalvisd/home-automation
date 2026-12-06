@@ -7,16 +7,23 @@ The clips come from the disk copy (the USB disk) or from the cloud copy
 (clip_join.py), so a download costs the Pi reading and sending, no
 more.
 
-The downloads of one source together may ask for a limited number of
+The disk copy has no limit: any stretch up to a full day in one file,
+and any number of downloads side by side (owner, 6 Dec 2026). The
+downloads of the cloud copy together may ask for a limited number of
 minutes of video in a limited time (recordings_limit_minutes within
-recordings_limit_window_minutes). The disk copy and the cloud copy are
-counted separately, by the owner's choice, and one download runs at a
-time, whichever the source. What has been downloaded is remembered in
-memory only, so a backend restart starts the count again. Longer
-stretches are for the downloader on the Mac.
+recordings_limit_window_minutes). What has been downloaded is
+remembered in memory only, so a backend restart starts the count again.
+
+A download longer than recordings_password_over_minutes, from either
+copy, asks for the admin password. A browser fetches the file by
+itself and cannot send the password with it, so the page first asks
+for a ticket (an address behind the admin password) and hands the
+ticket in with the download: good once, for that stretch only, for a
+minute.
 """
 
 import logging
+import secrets
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -58,6 +65,12 @@ MEDIA_TYPES = {
     "ts": "video/mp2t",
 }
 
+# The longest stretch in one file from the disk copy: a full day.
+DISK_MAX_MINUTES = 24 * 60
+
+# A ticket for a long download must be handed in within this time.
+TICKET_SECONDS = 60
+
 # Indexes of cloud clips are fetched a few at a time, so a download
 # starts within seconds.
 CLOUD_INDEX_WORKERS = 4
@@ -69,10 +82,6 @@ class NoClipsError(Exception):
 
 class SourceUnavailableError(Exception):
     """The disk or the cloud cannot be read now."""
-
-
-class DownloadBusyError(Exception):
-    """Another download is running."""
 
 
 class DownloadLimitError(Exception):
@@ -96,9 +105,9 @@ class ClipDownload:
     """
     The joined file, piece by piece, for the route to send.
 
-    It always lets the next download in: when the last piece has been
-    read, when close() is called, and also when the browser goes away
-    half way and this object is simply dropped.
+    It is always noted as ended: when the last piece has been read,
+    when close() is called, and also when the browser goes away half
+    way and this object is simply dropped.
     """
 
     def __init__(
@@ -172,16 +181,23 @@ class ClipDownloadService:
         self._cloud = cloud_source
         self._clock = clock
 
-        self._one_at_a_time = Lock()
         self._lock = Lock()
 
         # Per source: (when it started, minutes of video asked for) of
         # the downloads that still count towards that source's limit.
+        # Only the cloud copy has a limit; the disk copy's are noted
+        # too and never looked at.
         self._started: dict[str, list[tuple[float, float]]] = {
             source: [] for source in SOURCES
         }
-        self._running: dict | None = None
+        # The downloads being sent now, by a number of their own.
+        self._running: dict[int, dict] = {}
+        self._next_number = 1
         self._last: dict | None = None
+
+        # Tickets for long downloads that have not been handed in yet:
+        # ticket -> (good until, source, camera, start, minutes).
+        self._tickets: dict[str, tuple[float, str, str, datetime, int]] = {}
 
     # ------------------------------------------------------------------
     # What the page shows
@@ -208,8 +224,13 @@ class ClipDownloadService:
             }
 
         with self._lock:
-            running = dict(self._running) if self._running else None
+            running = [dict(download) for download in self._running.values()]
             last = dict(self._last) if self._last else None
+
+        try:
+            disk_days = self._archive.known_days()
+        except Exception:
+            disk_days = {"read_at": None, "cameras": {}}
 
         return {
             "timezone": str(LOCAL_TIME_ZONE),
@@ -221,7 +242,11 @@ class ClipDownloadService:
             ],
             "sources": {"disk": disk, "cloud": cloud},
             "limits": {source: self._limit(source) for source in SOURCES},
-            "download": running,
+            "password_over_minutes": settings.recordings_password_over_minutes,
+            # The days each camera has on the disk, as the last batch
+            # found them; asking for it does not wake the disk.
+            "disk_days": disk_days,
+            "downloads": running,
             "last_download": last,
         }
 
@@ -271,6 +296,7 @@ class ClipDownloadService:
             "reason": None,
             "wait_seconds": 0,
             "limit": self._limit(source),
+            "needs_password": self.needs_password(minutes),
         }
 
         if found:
@@ -303,13 +329,62 @@ class ClipDownloadService:
             if refusal is not None:
                 result["allowed"] = False
                 result["reason"], result["wait_seconds"] = refusal
-            elif self._one_at_a_time.locked():
-                result["allowed"] = False
-                result["reason"] = (
-                    "Another download is running. Try again when it is done."
-                )
 
         return result
+
+    # ------------------------------------------------------------------
+    # The admin password for long downloads
+    # ------------------------------------------------------------------
+
+    def needs_password(self, minutes: int) -> bool:
+        return minutes > self._settings_service.get().recordings_password_over_minutes
+
+    def issue_ticket(
+        self,
+        source: str,
+        camera: str,
+        start: datetime,
+        minutes: int,
+    ) -> str:
+        """A ticket for one download of exactly this stretch. The
+        address that gives it out is behind the admin password."""
+
+        ticket = secrets.token_urlsafe(24)
+        now = monotonic()
+
+        with self._lock:
+            self._tickets = {
+                key: value
+                for key, value in self._tickets.items()
+                if value[0] > now
+            }
+            self._tickets[ticket] = (
+                now + TICKET_SECONDS, source, camera, start, minutes
+            )
+
+        return ticket
+
+    def redeem_ticket(
+        self,
+        ticket: str | None,
+        source: str,
+        camera: str,
+        start: datetime,
+        minutes: int,
+    ) -> bool:
+        """True once, for the stretch the ticket was given for."""
+
+        if not ticket:
+            return False
+
+        with self._lock:
+            held = self._tickets.pop(ticket, None)
+
+        return (
+            held is not None
+            and held[0] > monotonic()
+            and held[1:] == (source, camera, start, minutes)
+        )
 
     # ------------------------------------------------------------------
     # The download
@@ -333,42 +408,36 @@ class ClipDownloadService:
         if refusal is not None:
             raise DownloadLimitError(refusal[0])
 
-        if not self._one_at_a_time.acquire(blocking=False):
-            raise DownloadBusyError(
-                "Another download is running. Try again when it is done."
-            )
+        found = self._find(source, camera, start, minutes)
 
-        try:
-            found = self._find(source, camera, start, minutes)
+        if not found:
+            raise NoClipsError("Nothing is stored for that camera and time.")
 
-            if not found:
-                raise NoClipsError("Nothing is stored for that camera and time.")
+        plan = self._plan(source, found)
+        file_name = self._file_name(
+            source, camera, start, minutes, found[0].ending
+        )
 
-            plan = self._plan(source, found)
-            file_name = self._file_name(
-                source, camera, start, minutes, found[0].ending
-            )
+        with self._lock:
+            number = self._next_number
+            self._next_number += 1
 
-            with self._lock:
-                self._started[source].append((self._clock(), float(minutes)))
-                self._running = {
-                    "source": source,
-                    "camera": camera,
-                    "start": start.isoformat(),
-                    "minutes": minutes,
-                    "file_name": file_name,
-                    "clips": len(plan.parts),
-                    "left_out": len(plan.left_out),
-                    "total_bytes": plan.total_bytes,
-                    "sent_bytes": 0,
-                    "started_at": datetime.now(LOCAL_TIME_ZONE).isoformat(
-                        timespec="seconds"
-                    ),
-                }
-
-        except BaseException:
-            self._one_at_a_time.release()
-            raise
+            self._started[source].append((self._clock(), float(minutes)))
+            self._running[number] = {
+                "number": number,
+                "source": source,
+                "camera": camera,
+                "start": start.isoformat(),
+                "minutes": minutes,
+                "file_name": file_name,
+                "clips": len(plan.parts),
+                "left_out": len(plan.left_out),
+                "total_bytes": plan.total_bytes,
+                "sent_bytes": 0,
+                "started_at": datetime.now(LOCAL_TIME_ZONE).isoformat(
+                    timespec="seconds"
+                ),
+            }
 
         for name, reason in plan.left_out:
             LOGGER.warning("Recordings download leaves out %s: %s", name, reason)
@@ -384,39 +453,41 @@ class ClipDownloadService:
             plan,
             file_name,
             MEDIA_TYPES[found[0].ending],
-            on_piece=lambda count: self._sent(source, count),
-            on_close=self._ended,
+            on_piece=lambda count: self._sent(number, source, count),
+            on_close=lambda complete: self._ended(number, complete),
         )
 
-    def _sent(self, source: str, count: int) -> None:
+    def _sent(self, number: int, source: str, count: int) -> None:
         if source == "disk":
             # The disk must not be parked under a download.
             self._archive.stay_awake()
 
         with self._lock:
-            if self._running is not None:
-                self._running["sent_bytes"] += count
+            running = self._running.get(number)
 
-    def _ended(self, complete: bool) -> None:
+            if running is not None:
+                running["sent_bytes"] += count
+
+    def _ended(self, number: int, complete: bool) -> None:
         with self._lock:
-            if self._running is not None:
-                self._last = {
-                    **self._running,
-                    "complete": complete,
-                    "ended_at": datetime.now(LOCAL_TIME_ZONE).isoformat(
-                        timespec="seconds"
-                    ),
-                }
-                self._running = None
+            running = self._running.pop(number, None)
 
-        if self._last is not None:
-            LOGGER.info(
-                "Recordings download %s: %s",
-                "finished" if complete else "broke off",
-                self._last["file_name"],
-            )
+            if running is None:
+                return
 
-        self._one_at_a_time.release()
+            self._last = {
+                **running,
+                "complete": complete,
+                "ended_at": datetime.now(LOCAL_TIME_ZONE).isoformat(
+                    timespec="seconds"
+                ),
+            }
+
+        LOGGER.info(
+            "Recordings download %s: %s",
+            "finished" if complete else "broke off",
+            running["file_name"],
+        )
 
     def _plan(self, source: str, found: list[_Found]) -> JoinPlan:
         endings = {clip.ending for clip in found}
@@ -586,11 +657,18 @@ class ClipDownloadService:
             )
 
     def _limit(self, source: str) -> dict:
+        if source == "disk":
+            # No limit, by the owner's choice (6 Dec 2026); one file
+            # holds a full day at most.
+            return {"unlimited": True, "max_minutes": DISK_MAX_MINUTES}
+
         started, allowed, window = self._counted(source)
         used = sum(minutes for _at, minutes in started)
         now = self._clock()
 
         return {
+            "unlimited": False,
+            "max_minutes": allowed,
             "minutes": allowed,
             "window_minutes": window / 60,
             "used_minutes": used,
@@ -605,13 +683,19 @@ class ClipDownloadService:
         """Why a download of this length from this source may not start
         now, and how long to wait; None if it may."""
 
+        if source == "disk":
+            if minutes > DISK_MAX_MINUTES:
+                return ("One file holds a full day at most.", 0)
+
+            return None
+
         started, allowed, window = self._counted(source)
-        copy = "disk copy" if source == "disk" else "cloud copy"
 
         if minutes > allowed:
             return (
-                f"A download from the page is at most {allowed:g} minutes of "
-                "video. Use the downloader on the Mac for more.",
+                f"A download from the cloud copy is at most {allowed:g} "
+                "minutes of video. Take longer stretches from the disk "
+                "copy.",
                 0,
             )
 
@@ -634,7 +718,7 @@ class ClipDownloadService:
         wait_minutes = max(1, -(-wait // 60))
 
         return (
-            f"The limit for the {copy} is {allowed:g} minutes of video in "
+            f"The limit for the cloud copy is {allowed:g} minutes of video in "
             f"{window / 60:g} minutes, and "
             f"{max(0.0, allowed - sum(u for _a, u in started)):g} are left. "
             f"Try again in about {wait_minutes} minute(s), or ask for a "

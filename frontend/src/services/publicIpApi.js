@@ -1,3 +1,6 @@
+import { adminFetch } from "./adminApi";
+
+
 async function answer(response) {
   if (response.ok) {
     return response.json();
@@ -24,14 +27,14 @@ export async function getPublicIp() {
 
 // Look now instead of waiting for the hourly check.
 export async function checkPublicIpNow() {
-  return answer(await fetch("/api/public-ip/check", { method: "POST" }));
+  return answer(await adminFetch("/api/public-ip/check", { method: "POST" }));
 }
 
 
 // How often the Pi looks, in seconds (10 seconds to 6 hours).
 export async function setPublicIpCheckSeconds(seconds) {
   return answer(
-    await fetch("/api/public-ip/settings", {
+    await adminFetch("/api/public-ip/settings", {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",

@@ -98,6 +98,24 @@ export async function unlock(value) {
 }
 
 
+// Replaces the passphrase; the present one must be given. This page
+// goes on with the new one.
+export async function changePassphrase(current, next) {
+  const response = await fetch("/api/mics/passphrase/change", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ current, new: next }),
+  });
+
+  const result = await handleResponse(response);
+  passphrase = next;
+
+  return result;
+}
+
+
 export async function getMicStatus() {
   const response = await fetch("/api/mics/status", {
     headers: guardHeaders(),
@@ -170,17 +188,63 @@ export async function openMicLive(moduleId, signal) {
 }
 
 
+// Who uses the page: the devices seen, who is on it now, and the
+// newest lines of what they did.
+export async function getVisitors(limit = 100) {
+  const response = await fetch(`/api/mics/visitors?limit=${limit}`, {
+    headers: guardHeaders(),
+  });
+
+  return handleResponse(response);
+}
+
+
+// Give a device a name; an empty name takes it away.
+export async function nameVisitor(key, name) {
+  const response = await fetch(
+    `/api/mics/visitors/${encodeURIComponent(key)}`,
+    {
+      method: "PUT",
+      headers: guardHeaders({
+        "Content-Type": "application/json",
+      }),
+      body: JSON.stringify({ name }),
+    },
+  );
+
+  return handleResponse(response);
+}
+
+
+// What the USB disk holds of one module for one day ("2026-12-06",
+// India time): its unbroken stretches of sound. This wakes the disk.
+export async function getMicDiskDay(moduleId, day) {
+  const query = new URLSearchParams({ day });
+
+  const response = await fetch(
+    `/api/mics/modules/${moduleId}/disk?${query}`,
+    {
+      headers: guardHeaders(),
+    },
+  );
+
+  return handleResponse(response);
+}
+
+
 // The stored sound between two moments (seconds since 1970), as a
-// file: { blob, name }.
+// file: { blob, name }. "ram" reads what is still in RAM; "disk" wakes
+// the USB disk and reads the copy there.
 export async function downloadMicSound(
   moduleId,
-  { start, end, format, level },
+  { start, end, format, level, source = "ram" },
 ) {
   const query = new URLSearchParams({
     start: String(start),
     end: String(end),
     format,
     level: level ? "true" : "false",
+    source,
   });
 
   const response = await fetch(

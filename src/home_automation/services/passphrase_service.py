@@ -33,22 +33,28 @@ class InvalidPassphraseError(Exception):
     pass
 
 
+class WrongPassphraseError(Exception):
+    pass
+
+
 class PassphraseService:
     """
     A passphrase that guards one part of the page.
 
     The page is reachable from the internet without a login, so the
-    parts that must not be open to everyone ask for a passphrase. Each
-    such part has its own passphrase, in its own file: the automation
-    scripts (AutomationPassphraseService) and the room microphones.
+    parts that must not be open to everyone ask for a passphrase.
+    There are two, each in its own file: the admin one (every button
+    that changes something, and the automation scripts) and the one of
+    the room microphones.
 
     Only a salted hash is kept, in a file under runtime/. The first
-    visitor to that part of the page sets the passphrase. If it is
-    forgotten, delete the file on the Pi: the page then asks for a new
-    one. No restart is needed, because the file is read on every check.
+    visitor sets the passphrase. It can be changed in the page by
+    giving the present one. If it is forgotten, delete the file on the
+    Pi: the page then asks for a new one. No restart is needed,
+    because the file is read on every check.
 
     "label" is the word used for this passphrase in the log and in
-    messages, for example "Automation".
+    messages, for example "Admin".
     """
 
     def __init__(self, passphrase_file: Path, label: str) -> None:
@@ -83,18 +89,26 @@ class PassphraseService:
                     f"{self._file.name} in the Pi's runtime folder."
                 )
 
-            salt = secrets.token_bytes(SALT_BYTES)
-
-            record = {
-                "algorithm": "pbkdf2_sha256",
-                "iterations": HASH_ITERATIONS,
-                "salt": salt.hex(),
-                "hash": self._hash(passphrase, salt, HASH_ITERATIONS).hex(),
-            }
-
-            self._write(record)
+            self._write(self._record(passphrase))
 
         LOGGER.info("%s passphrase set", self._label)
+
+    def change(self, current: str, new: str) -> None:
+        """Replace the passphrase. The present one must be given."""
+
+        self._validate(new)
+
+        if not self.is_set():
+            raise WrongPassphraseError("No passphrase is set yet.")
+
+        # A wrong one waits here like any other wrong passphrase.
+        if not self.check(current):
+            raise WrongPassphraseError("The present passphrase is wrong.")
+
+        with self._write_lock:
+            self._write(self._record(new))
+
+        LOGGER.info("%s passphrase changed", self._label)
 
     def check(self, passphrase: str | None) -> bool:
         """True when a passphrase is set and this is it."""
@@ -140,6 +154,16 @@ class PassphraseService:
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
+
+    def _record(self, passphrase: str) -> dict:
+        salt = secrets.token_bytes(SALT_BYTES)
+
+        return {
+            "algorithm": "pbkdf2_sha256",
+            "iterations": HASH_ITERATIONS,
+            "salt": salt.hex(),
+            "hash": self._hash(passphrase, salt, HASH_ITERATIONS).hex(),
+        }
 
     @staticmethod
     def _validate(passphrase: str) -> None:

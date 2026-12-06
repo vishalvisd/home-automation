@@ -1,7 +1,9 @@
 """
 Check of the Recordings downloads: the join of clips by their indexes
-(clip_join.py), the picking of clips for a stretch of time, the limit,
-and the addresses, with a pretend USB disk and a pretend Backblaze.
+(clip_join.py), the picking of clips for a stretch of time, the limit
+of the cloud copy, downloads side by side, the admin password for long
+downloads, the list of days for the calendar, and the addresses, with
+a pretend USB disk and a pretend Backblaze.
 
 Run on the development machine:
 
@@ -37,12 +39,14 @@ from types import SimpleNamespace
 import uvicorn
 from fastapi import FastAPI
 
-from home_automation.api.routes import health, recordings
+from home_automation.api.routes import admin, health, recordings
 from home_automation.config.backblaze_credentials import BackblazeAccount
 from home_automation.services import clip_join
+from home_automation.services.archive_service import ArchiveService
 from home_automation.services.clip_download_service import ClipDownloadService
 from home_automation.services.clip_naming import LOCAL_TIME_ZONE
 from home_automation.services.cloud_clip_source import CloudClipSource
+from home_automation.services.passphrase_service import PassphraseService
 
 
 API_PORT = 8765
@@ -50,6 +54,14 @@ BASE = f"http://127.0.0.1:{API_PORT}/api/cameras/recordings"
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
+
+# The admin password of the stand-in. Made up for this check; it is
+# also what to type when trying the tab with --serve.
+ADMIN_PASSWORD = "check-admin"
+
+# What Tailscale adds to a request it passes on. With it a request
+# from this machine is treated as a visitor's, not as "the Pi itself".
+VISITOR = {"X-Forwarded-Host": "visd-ha.example.ts.net"}
 
 CLIP_SECONDS = 6      # length of a made-up clip
 SEGMENT = 180         # what the names pretend, as on the Pi
@@ -172,6 +184,18 @@ class PretendDisk:
     def stay_awake(self) -> None:
         self.kept_awake += 1
 
+    def known_days(self) -> dict:
+        """The days per camera, as the last batch would have noted them."""
+
+        cameras = {}
+
+        for camera in sorted(self.root.glob("cam*")):
+            cameras[camera.name] = sorted(
+                "-".join(day.parts[-3:]) for day in camera.glob("*/*/*")
+            )
+
+        return {"read_at": "2026-11-29T10:00:00+05:30", "cameras": cameras}
+
 
 class PretendBackblaze:
     """One account: a folder. Counts what is asked of it."""
@@ -229,6 +253,7 @@ class Backend:
             archive_disk_device=str(self.disk_root),
             recordings_limit_minutes=60,
             recordings_limit_window_minutes=15,
+            recordings_password_over_minutes=60,
             cameras=[
                 SimpleNamespace(key="cam1", name="Front door"),
                 SimpleNamespace(key="cam3", name="Street"),
@@ -253,9 +278,17 @@ class Backend:
             **({} if real_clock else {"clock": lambda: self.now}),
         )
 
+        # A long download asks for the admin password.
+        self.passwords = PassphraseService(
+            folder / "admin_passphrase.json", label="Admin"
+        )
+        self.passwords.set_first(ADMIN_PASSWORD)
+
         self.app = FastAPI()
         self.app.state.clip_download_service = self.service
+        self.app.state.admin_passphrase_service = self.passwords
         self.app.include_router(health.router)
+        self.app.include_router(admin.router)
         self.app.include_router(recordings.router)
 
     def forget_downloads(self) -> None:
@@ -289,6 +322,31 @@ def get(path: str):
 def get_json(path: str):
     code, _headers, body = get(path)
     return code, json.loads(body)
+
+
+def ask_ticket(stretch: dict, password: str | None = None, visitor: bool = True):
+    """(status, answer) of asking for a long download's ticket."""
+
+    headers = {"Content-Type": "application/json"}
+
+    if visitor:
+        headers.update(VISITOR)
+
+    if password is not None:
+        headers["X-Admin-Passphrase"] = password
+
+    request = urllib.request.Request(
+        BASE + "/ticket",
+        data=json.dumps(stretch).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
 
 
 # ----------------------------------------------------------------------
@@ -492,13 +550,19 @@ def run_checks() -> None:
         check("status lists the cameras", [c["key"] for c in status["cameras"]] == ["cam1", "cam3"])
         check("both sources can be read",
               status["sources"]["disk"]["available"] and status["sources"]["cloud"]["available"])
-        check("the limit is 60 minutes of video in 15 minutes for each source, nothing used",
-              all(
-                  status["limits"][source]["minutes"] == 60
-                  and status["limits"][source]["window_minutes"] == 15
-                  and status["limits"][source]["left_minutes"] == 60
-                  for source in ("disk", "cloud")
-              ))
+        check("the cloud copy's limit is 60 minutes of video in 15 minutes, nothing used",
+              status["limits"]["cloud"]["minutes"] == 60
+              and status["limits"]["cloud"]["window_minutes"] == 15
+              and status["limits"]["cloud"]["left_minutes"] == 60)
+        check("the disk copy has no limit, a full day in one file at most",
+              status["limits"]["disk"] == {"unlimited": True, "max_minutes": 1440},
+              str(status["limits"]["disk"]))
+        check("the status tells over how many minutes the admin password is asked for",
+              status["password_over_minutes"] == 60)
+        check("the status lists the days each camera has on the disk",
+              status["disk_days"]["cameras"]
+              == {"cam1": ["2026-11-28", "2026-11-29"], "cam3": ["2026-11-28"]},
+              str(status["disk_days"]))
 
         code, clips = get_json("/clips?source=disk&camera=cam1&day=2026-11-28")
         check("disk: the day's clips are listed", code == 200 and len(clips) == 44, f"{len(clips)} clips")
@@ -542,9 +606,8 @@ def run_checks() -> None:
         check("the disk was kept awake while it was read", backend.disk.kept_awake > 0)
 
         code, status = get_json("/status")
-        check("afterwards: the download is noted as complete and 15 minutes are used",
-              status["download"] is None and status["last_download"]["complete"]
-              and status["limits"]["disk"]["used_minutes"] == 15
+        check("afterwards: the download is noted as complete, and nothing counts against the cloud copy",
+              status["downloads"] == [] and status["last_download"]["complete"]
               and status["limits"]["cloud"]["used_minutes"] == 0)
 
         # --- the same stretch from the cloud --------------------------
@@ -563,59 +626,157 @@ def run_checks() -> None:
         check("a stretch across midnight is found on the disk and in two cloud accounts alike",
               code == 200 and code2 == 200 and night_disk == night_cloud and len(night_disk) > 0)
 
-        # --- the limit --------------------------------------------------
-        # 20 minutes are used of each source and the clock of this check
-        # has not moved, so 45 more from the disk do not fit in 60.
-        code, refused = get_json("/download?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=45")
-        check("the limit refuses what no longer fits", code == 429, refused["detail"])
+        # --- the limit of the cloud copy --------------------------------
+        # 20 minutes are used of the cloud copy and the clock of this
+        # check has not moved, so 45 more do not fit in 60.
+        code, refused = get_json("/download?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=45")
+        check("the cloud copy's limit refuses what no longer fits", code == 429, refused["detail"])
 
-        get("/download?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=40")
+        code, _headers, body = get("/download?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=45")
+        check("the disk copy has no such limit: the same 45 minutes are sent",
+              code == 200 and len(body) > 0)
+
+        get("/download?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=40")
         code, status = get_json("/status")
-        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=40")
-        check("the disk copy and the cloud copy are counted separately",
-              status["limits"]["disk"]["left_minutes"] == 0
-              and status["limits"]["cloud"]["left_minutes"] == 40
-              and found["allowed"])
+        code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=60")
+        check("with the cloud copy's limit used up, the disk copy is still free",
+              status["limits"]["cloud"]["left_minutes"] == 0 and found["allowed"])
 
         backend.forget_downloads()
-        code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=45")
-        check("15 minutes later everything is free again", found["allowed"]
+        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=45")
+        check("15 minutes later the cloud copy is free again", found["allowed"]
               and found["limit"]["left_minutes"] == 60)
 
-        code, refused = get_json("/download?source=disk&camera=cam1&start=2026-11-28T13:00&minutes=90")
-        check("more than the limit in one download is refused", code == 429, refused["detail"])
+        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T13:00&minutes=90")
+        check("more than the limit in one download is refused for the cloud copy",
+              not found["allowed"], str(found["reason"]))
 
-        get("/download?source=disk&camera=cam1&start=2026-11-28T13:00&minutes=45")
+        get("/download?source=cloud&camera=cam1&start=2026-11-28T13:00&minutes=45")
         backend.now += 10 * 60
-        get("/download?source=disk&camera=cam3&start=2026-11-28T14:00&minutes=10")
-        code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=30")
-        code, other = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=60")
-        check("meanwhile the cloud copy is free in full", other["allowed"])
+        get("/download?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=10")
+        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=30")
         check("the wait is until enough earlier downloads stop counting",
               not found["allowed"] and 4 * 60 <= found["wait_seconds"] <= 5 * 60,
               f"{found['wait_seconds']} s: {found['reason']}")
 
         backend.now += 5 * 60 + 1
-        code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T14:00&minutes=30")
+        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T14:00&minutes=30")
         check("after that wait it is allowed", found["allowed"])
         backend.forget_downloads()
 
-        # --- one at a time, and a download that breaks off -----------
+        # --- side by side, and a download that breaks off -------------
         held = backend.service.download("disk", "cam1", at("2026-11-28T14:00"), 5)
-        code, refused = get_json("/download?source=disk&camera=cam3&start=2026-11-28T14:00&minutes=5")
-        check("a second download while one runs is refused", code == 409, refused["detail"])
+        other = backend.service.download("cloud", "cam1", at("2026-11-28T14:00"), 5)
+        code, _headers, body = get("/download?source=disk&camera=cam3&start=2026-11-28T14:00&minutes=5")
+        check("a third download runs while two others are being sent, picture only",
+              code == 200 and len(body) > 0)
         code, status = get_json("/status")
-        check("the running download shows in the status",
-              status["download"] is not None and status["download"]["sent_bytes"] == 0)
+        check("the running downloads show in the status, each by itself",
+              [d["source"] for d in status["downloads"]] == ["disk", "cloud"]
+              and all(d["sent_bytes"] == 0 for d in status["downloads"]),
+              str(status["downloads"]))
 
         next(held)
         held.close()
         code, status = get_json("/status")
-        check("a download that breaks off is noted as not complete and lets the next one in",
-              status["download"] is None and status["last_download"]["complete"] is False)
-        code, _headers, body = get("/download?source=disk&camera=cam3&start=2026-11-28T14:00&minutes=5")
-        check("the next download runs, picture only", code == 200 and len(body) > 0)
+        check("one that breaks off is noted as not complete; the other goes on",
+              [d["source"] for d in status["downloads"]] == ["cloud"]
+              and status["last_download"]["complete"] is False)
+
+        for _piece in other:
+            pass
+
+        code, status = get_json("/status")
+        check("the other one is sent in full",
+              status["downloads"] == [] and status["last_download"]["complete"] is True
+              and status["last_download"]["source"] == "cloud")
         backend.forget_downloads()
+
+        # --- a long download asks for the admin password ---------------
+        long_stretch = {"source": "disk", "camera": "cam1",
+                        "start": "2026-11-28T13:00", "minutes": 120}
+        long_address = "/download?source=disk&camera=cam1&start=2026-11-28T13:00&minutes=120"
+
+        code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T13:00&minutes=120")
+        code2, short = get_json("/check?source=disk&camera=cam1&start=2026-11-28T13:00&minutes=60")
+        check("check: two hours need the password, one hour does not",
+              found["allowed"] and found["needs_password"] is True
+              and short["needs_password"] is False)
+
+        code, refused = get_json(long_address)
+        check("a two-hour download without a ticket is refused", code == 401, refused["detail"])
+
+        code, refused = get_json(long_address + "&ticket=made-up")
+        check("a made-up ticket is refused", code == 401)
+
+        code, _ = ask_ticket(long_stretch)
+        check("a visitor gets no ticket without the admin password", code == 401, str(code))
+
+        code, _ = ask_ticket(long_stretch, password="wrong one")
+        check("nor with a wrong one", code == 401, str(code))
+
+        code, answer = ask_ticket(long_stretch, password=ADMIN_PASSWORD)
+        check("the admin password gets a ticket", code == 200 and len(answer["ticket"]) > 20)
+
+        code, refused = get_json(
+            "/download?source=disk&camera=cam1&start=2026-11-28T13:00&minutes=180"
+            f"&ticket={answer['ticket']}"
+        )
+        check("a ticket does not open another stretch", code == 401)
+
+        code, refused = get_json(f"{long_address}&ticket={answer['ticket']}")
+        check("and it is spent by that attempt", code == 401)
+
+        code, answer = ask_ticket(long_stretch, password=ADMIN_PASSWORD)
+        code, headers, body = get(f"{long_address}&ticket={answer['ticket']}")
+        check("with its ticket the two hours are sent: all 40 clips of that afternoon",
+              code == 200 and int(headers["Content-Length"]) == len(body))
+        code2, status = get_json("/status")
+        check("...as one file of 40 clips", status["last_download"]["clips"] == 40,
+              str(status["last_download"]["clips"]))
+
+        code, refused = get_json(f"{long_address}&ticket={answer['ticket']}")
+        check("a ticket is good once", code == 401)
+
+        code, found = get_json("/check?source=disk&camera=cam1&start=2026-11-28T00:00&minutes=1440")
+        check("a full day in one file is allowed from the disk copy",
+              code == 200 and found["allowed"] and found["needs_password"])
+
+        code, _ = get_json("/check?source=disk&camera=cam1&start=2026-11-28T00:00&minutes=1441")
+        check("more than a day in one file is refused", code == 422)
+
+        code, found = get_json("/check?source=cloud&camera=cam1&start=2026-11-28T00:00&minutes=1440")
+        check("a full day from the cloud copy is over its limit", not found["allowed"])
+
+        # --- the days on the disk, for the calendar --------------------
+        real_disk = folder / "real_disk"
+        for day in ("cam1/2026/11/27", "cam1/2026/11/28", "cam4/2026/11/28",
+                    "cam4/2026/12/01", "lost+found", "cam1/not/a/day"):
+            (real_disk / day).mkdir(parents=True)
+
+        archive_settings = SimpleNamespace(get=lambda: SimpleNamespace(
+            archive_buffer_directory=str(folder / "ram"),
+        ))
+        archive = ArchiveService(archive_settings)
+        check("before a first batch no days are known",
+              archive.known_days() == {"read_at": None, "cameras": {}})
+
+        archive._remember_days(real_disk)
+        known = archive.known_days()
+        check("a batch notes the days of every camera",
+              known["cameras"] == {
+                  "cam1": ["2026-11-27", "2026-11-28"],
+                  "cam4": ["2026-11-28", "2026-12-01"],
+              } and known["read_at"] is not None, str(known))
+
+        after_restart = ArchiveService(archive_settings)
+        check("the list is still known after a backend restart, from RAM",
+              after_restart.known_days() == known)
+
+        (folder / "ram" / "disk_days.json").write_text("{not json")
+        check("a damaged list is taken as empty",
+              ArchiveService(archive_settings).known_days()
+              == {"read_at": None, "cameras": {}})
 
         # --- a damaged clip in the stretch ----------------------------
         damaged = disk / "cam1/2026/11/28/14/cam_1_2026_11_28_14_06_21.mp4"

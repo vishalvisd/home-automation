@@ -3,7 +3,9 @@ The addresses of the Recordings tab: see what is stored for a camera
 and day, and download a stretch of it as one file, from the disk copy
 or the cloud copy.
 
-There is no passphrase on these, by the owner's choice (29 Nov 2026).
+Looking and downloads up to an hour need no password, by the owner's
+choice (29 Nov 2026). A longer download asks for the admin password
+(6 Dec 2026), through a ticket: see clip_download_service.py.
 """
 
 from datetime import datetime
@@ -11,11 +13,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from home_automation.api.dependencies import get_clip_download_service
+from home_automation.api.guards import AdminRequired
 from home_automation.services.clip_download_service import (
     ClipDownloadService,
-    DownloadBusyError,
     DownloadLimitError,
     NoClipsError,
     SourceUnavailableError,
@@ -34,16 +37,27 @@ ServiceDependency = Annotated[
     Depends(get_clip_download_service),
 ]
 
+START_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$"
+
 Source = Annotated[Literal["disk", "cloud"], Query()]
 Camera = Annotated[str, Query(pattern=r"^cam\d+$")]
 Start = Annotated[
     str,
     Query(
-        pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$",
+        pattern=START_PATTERN,
         description="India time, for example 2026-11-28T14:00",
     ),
 ]
 Minutes = Annotated[int, Query(ge=1, le=1440)]
+
+
+class TicketRequest(BaseModel):
+    """The stretch a long download is wanted for."""
+
+    source: Literal["disk", "cloud"]
+    camera: str = Field(pattern=r"^cam\d+$")
+    start: str = Field(pattern=START_PATTERN)
+    minutes: int = Field(ge=1, le=1440)
 
 
 def _start_time(start: str) -> datetime:
@@ -95,6 +109,28 @@ def recordings_check(
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
+@router.post("/ticket", dependencies=[AdminRequired])
+def recordings_ticket(
+    service: ServiceDependency,
+    request: TicketRequest,
+) -> dict:
+    """
+    A ticket for one download of this stretch, for a download long
+    enough to ask for the admin password. The browser fetches the file
+    by itself and cannot send the password with it, so it hands in
+    this ticket instead: good once, for a minute.
+    """
+
+    return {
+        "ticket": service.issue_ticket(
+            request.source,
+            request.camera,
+            _start_time(request.start),
+            request.minutes,
+        ),
+    }
+
+
 @router.get("/download")
 def recordings_download(
     service: ServiceDependency,
@@ -102,6 +138,7 @@ def recordings_download(
     camera: Camera,
     start: Start,
     minutes: Minutes,
+    ticket: Annotated[str | None, Query(max_length=100)] = None,
 ) -> StreamingResponse:
     """
     The clips of that stretch joined into one file. Whole clips are
@@ -110,15 +147,23 @@ def recordings_download(
     left out.
     """
 
+    started_at = _start_time(start)
+
+    if service.needs_password(minutes) and not service.redeem_ticket(
+        ticket, source, camera, started_at, minutes
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=(
+                "A download this long asks for the admin password. "
+                "Start it from the Recordings tab."
+            ),
+        )
+
     try:
-        download = service.download(source, camera, _start_time(start), minutes)
+        download = service.download(source, camera, started_at, minutes)
     except NoClipsError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
-    except DownloadBusyError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(error),
-        ) from error
     except DownloadLimitError as error:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

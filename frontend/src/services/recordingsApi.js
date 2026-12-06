@@ -1,3 +1,6 @@
+import { adminFetch } from "./adminApi";
+
+
 async function handleResponse(response) {
   if (response.ok) {
     return response.json();
@@ -57,7 +60,30 @@ export async function checkStretch(source, camera, start, minutes) {
 }
 
 
+// A download longer than the Pi's setting (one hour) asks for the admin
+// password. The browser fetches the file by itself and cannot send the
+// password with it, so the page gets a ticket first and hands that in:
+// good once, for this stretch, for a minute.
+export async function getDownloadTicket(source, camera, start, minutes) {
+  const response = await adminFetch("/api/cameras/recordings/ticket", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ source, camera, start, minutes }),
+  });
+
+  return (await handleResponse(response)).ticket;
+}
+
+
 // The address the browser downloads the joined file from.
-export function downloadAddress(source, camera, start, minutes) {
-  return `/api/cameras/recordings/download?${query({ source, camera, start, minutes })}`;
+export function downloadAddress(source, camera, start, minutes, ticket) {
+  const values = { source, camera, start, minutes };
+
+  if (ticket) {
+    values.ticket = ticket;
+  }
+
+  return `/api/cameras/recordings/download?${query(values)}`;
 }

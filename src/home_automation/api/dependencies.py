@@ -5,9 +5,6 @@ from home_automation.services.watering_service import WateringService
 from home_automation.services.automation_script_service import (
     AutomationScriptService,
 )
-from home_automation.services.automation_passphrase_service import (
-    AutomationPassphraseService,
-)
 from home_automation.services.watering_scheduler_service import (
     WateringSchedulerService,
 )
@@ -41,6 +38,8 @@ from home_automation.services.cloud_rotation_service import (
 from home_automation.services.router_restart_service import (
     RouterRestartService,
 )
+from home_automation.services.mic_disk_copy import MicDiskCopy
+from home_automation.services.visitor_service import VisitorService
 from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
@@ -77,10 +76,11 @@ def get_automation_script_service(
     return request.app.state.automation_script_service
 
 
-def get_automation_passphrase_service(
+def get_admin_passphrase_service(
     request: Request,
-) -> AutomationPassphraseService:
-    return request.app.state.automation_passphrase_service
+) -> PassphraseService:
+    return request.app.state.admin_passphrase_service
+
 
 def get_camera_settings_service(
     request: Request,
@@ -194,6 +194,26 @@ def get_mic_receiver_service(
     request: Request,
 ) -> MicReceiverService:
     return _mic_service(request, "mic_receiver_service")
+
+
+def get_visitor_service(
+    request: Request,
+) -> VisitorService:
+    service = getattr(request.app.state, "visitor_service", None)
+
+    if service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="This part of the backend did not start.",
+        )
+
+    return service
+
+
+def get_mic_disk_copy(
+    request: Request,
+) -> MicDiskCopy:
+    return _mic_service(request, "mic_disk_copy")
 
 
 def get_mic_store_service(

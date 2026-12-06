@@ -101,16 +101,80 @@ class StoredFile:
     size: int
 
 
+def start_time_of(path: Path, fallback: float) -> float:
+    """The moment a file was started, from its name."""
+
+    try:
+        return (
+            datetime.strptime(path.stem, FILE_NAME_FORMAT)
+            .replace(tzinfo=LOCAL_TIME_ZONE)
+            .timestamp()
+        )
+    except ValueError:
+        return fallback
+
+
+def stored_file(path: Path, module_id: str) -> StoredFile | None:
+    """One sound file as the rules see it; None when it has gone."""
+
+    try:
+        details = path.stat()
+    except OSError:
+        return None
+
+    return StoredFile(
+        path=path,
+        module_id=module_id,
+        started=start_time_of(path, details.st_mtime),
+        modified=details.st_mtime,
+        size=details.st_size,
+    )
+
+
+def stored_files(directory: Path) -> list[StoredFile]:
+    """
+    Every sound file under a folder that holds one folder per module,
+    oldest first across all modules.
+    """
+
+    found: list[StoredFile] = []
+
+    try:
+        module_directories = [
+            entry
+            for entry in directory.iterdir()
+            if entry.is_dir()
+            and MODULE_ID_PATTERN.fullmatch(entry.name) is not None
+        ]
+    except OSError:
+        return found
+
+    for module_directory in module_directories:
+        for path in module_directory.glob(f"*{SEGMENT_EXTENSION}"):
+            stored = stored_file(path, module_directory.name)
+
+            if stored is not None:
+                found.append(stored)
+
+    found.sort(key=lambda stored: (stored.started, stored.module_id))
+
+    return found
+
+
 class MicStoreService:
     """
-    Keeps the stored microphone sound within its rules.
+    Keeps the microphone sound stored in RAM within its rules.
 
-    The sound lives only on the RAM disk, one folder per module, one
+    The sound is written to the RAM disk, one folder per module, one
     Opus file a minute (written by MicRecorder). Three rules, in this
     order:
 
     1. Age. A file whose sound ended more than keep_minutes ago is
-       deleted.
+       deleted. While the sound is also copied to the USB disk
+       (MicDiskCopy), a file that has not reached the disk yet is not
+       deleted for its age: it waits for the next batch. The two rules
+       below still delete it, so a disk that stays away cannot fill
+       the RAM.
     2. Size. When all modules together use more than ram_limit_mb, the
        oldest minute goes first, whichever module it is from, so every
        module keeps the same length of history.
@@ -129,11 +193,16 @@ class MicStoreService:
         files_in_use: Callable[[], set[Path]],
         camera_reserve_mb: Callable[[], int],
         free_bytes: Callable[[], int] | None = None,
+        waits_for_disk: (
+            Callable[[list[StoredFile]], set[Path]] | None
+        ) = None,
     ) -> None:
         self._settings_service = settings_service
         self._directory = directory
         self._files_in_use = files_in_use
         self._camera_reserve_mb = camera_reserve_mb
+        # Tells which files still have to be copied to the USB disk.
+        self._waits_for_disk = waits_for_disk
         self._free_bytes = free_bytes or self._ram_free_bytes
         self._reserve_cache: tuple[int | None, float] = (None, 0.0)
         # Length of each stored file, remembered while the file is
@@ -187,6 +256,7 @@ class MicStoreService:
 
             files = self._files()
             cutoff = now - settings.keep_minutes * 60
+            waiting = self._waiting_for_disk(files)
 
             kept: list[StoredFile] = []
 
@@ -194,6 +264,7 @@ class MicStoreService:
                 if (
                     stored.modified < cutoff
                     and self._may_delete(stored, in_use, now)
+                    and stored.path not in waiting
                 ):
                     self._delete(stored)
                     self._deleted_for_age += 1
@@ -271,11 +342,35 @@ class MicStoreService:
         sound begins and its length in seconds.
         """
 
-        files = [
+        return self.timed_between(
+            [
+                stored
+                for stored in self._files()
+                if stored.module_id == module_id
+            ],
+            start,
+            end,
+        )
+
+    def files_of(self, module_id: str) -> list[StoredFile]:
+        """A module's files in RAM, oldest first."""
+
+        return [
             stored
             for stored in self._files()
             if stored.module_id == module_id
         ]
+
+    def timed_between(
+        self,
+        files: list[StoredFile],
+        start: float,
+        end: float,
+    ) -> list[tuple[Path, float, float]]:
+        """
+        The same for a list of one module's files given by the caller,
+        oldest first. They may lie in RAM or on the USB disk.
+        """
 
         return [
             (stored.path, began, seconds)
@@ -377,40 +472,20 @@ class MicStoreService:
             self._stop_event.wait(RAM_CHECK_INTERVAL_SECONDS)
 
     def _files(self) -> list[StoredFile]:
-        """Every stored file, oldest first across all modules."""
+        """Every file stored in RAM, oldest first across all modules."""
 
-        found: list[StoredFile] = []
+        return stored_files(self._directory)
+
+    def _waiting_for_disk(self, files: list[StoredFile]) -> set[Path]:
+        if self._waits_for_disk is None:
+            return set()
 
         try:
-            module_directories = [
-                entry
-                for entry in self._directory.iterdir()
-                if entry.is_dir()
-                and MODULE_ID_PATTERN.fullmatch(entry.name) is not None
-            ]
-        except OSError:
-            return found
-
-        for module_directory in module_directories:
-            for path in module_directory.glob(f"*{SEGMENT_EXTENSION}"):
-                try:
-                    details = path.stat()
-                except OSError:
-                    continue
-
-                found.append(
-                    StoredFile(
-                        path=path,
-                        module_id=module_directory.name,
-                        started=self._start_time(path, details.st_mtime),
-                        modified=details.st_mtime,
-                        size=details.st_size,
-                    )
-                )
-
-        found.sort(key=lambda stored: (stored.started, stored.module_id))
-
-        return found
+            return set(self._waits_for_disk(files))
+        except Exception:
+            # The age rule must never hang on the disk copy.
+            LOGGER.exception("Could not ask which sound waits for the disk")
+            return set()
 
     def _seconds(self, stored: StoredFile) -> float:
         cached = self._seconds_cache.get(stored.path)
@@ -500,17 +575,6 @@ class MicStoreService:
         for path in list(self._seconds_cache):
             if path not in present:
                 self._seconds_cache.pop(path, None)
-
-    @staticmethod
-    def _start_time(path: Path, fallback: float) -> float:
-        try:
-            return (
-                datetime.strptime(path.stem, FILE_NAME_FORMAT)
-                .replace(tzinfo=LOCAL_TIME_ZONE)
-                .timestamp()
-            )
-        except ValueError:
-            return fallback
 
     @staticmethod
     def _may_delete(

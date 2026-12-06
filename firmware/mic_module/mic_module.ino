@@ -10,6 +10,9 @@
 //   5. Calls the Pi and sends it the microphone sound without end (16 kHz,
 //      16-bit, mono), together with its own health. If the call fails or
 //      drops, it calls again every few seconds, for ever.
+//      The sound goes out in a few full-size WiFi packets a second, not one
+//      small packet per 16 ms block, and may wait up to 2 seconds for a slow
+//      link before a block is given up. See "how the sound is sent" below.
 //
 // The module calls the Pi; nothing calls the module for sound. So a module
 // needs no fixed address on the router. How the sound is packed is written in
@@ -43,7 +46,7 @@
 #include "secrets.h"
 
 // ---- change this text on every upload, so the log proves the new code is running ----
-#define FW_VERSION "mic-module-1"
+#define FW_VERSION "mic-module-2"
 
 // ---- where the sound goes: the Pi. The Pi has these same two values in
 //      src/home_automation/config/application.py. Change both together. ----
@@ -76,7 +79,19 @@ char HOSTNAME[24] = "esp32-mic";            // becomes esp32-mic-xxxx in setup()
 #define FRAME_STATUS 3
 #define FRAME_HEADER_BYTES 5                // 0xA5 0x5A, kind, length (2 bytes, low byte first)
 #define AUDIO_FRAME_BYTES (FRAME_HEADER_BYTES + 4 + FRAME_SAMPLES * 2)
-#define TX_CAPACITY (AUDIO_FRAME_BYTES * 16) // room for about a quarter of a second of sound
+
+// ---- how the sound is sent ----
+// Measured on 6 Dec 2026: with one small packet per 16 ms block (62 a second)
+// a module on a weak link (about -70 dBm) overloaded its own WiFi. It answered
+// in 360 to 500 ms instead of 9 ms and lost 18 to 70 % of its sound.
+// So the blocks are collected and sent together. Eleven blocks are 5731 bytes,
+// which is four full WiFi packets and exactly what the ESP32 lets be on the way
+// at one time. That makes about 23 packets a second instead of 62, for the same
+// sound. And the queue holds 2 seconds, so a slow moment costs no sound.
+// The price: live listening is up to 0.2 s later, and up to 2 s on a bad link.
+#define SEND_BATCH_BYTES (AUDIO_FRAME_BYTES * 11)   // send when this much waits ...
+#define SEND_MAX_WAIT_MS 250                         // ... or when something has waited this long
+#define TX_CAPACITY (AUDIO_FRAME_BYTES * 125)        // room for 2 seconds of sound
 
 // Version text plus compile time. It changes on every build, so every new build
 // goes on trial even if FW_VERSION was not changed.
@@ -94,6 +109,7 @@ bool piTried = false;
 bool piFailLogged = false;
 unsigned long lastPiTryMs = 0;
 unsigned long lastSendMs = 0;               // last time the Pi took some bytes
+unsigned long lastSendTryMs = 0;            // last time the queue was handed to WiFi
 static uint8_t txBuf[TX_CAPACITY];          // frames waiting to go to the Pi
 static size_t txLen = 0;
 uint32_t audioSeq = 0;                      // counts every 16 ms block taken from the mic, sent or not
@@ -261,11 +277,14 @@ void connectPi() {
     return;
   }
 
-  piClient.setNoDelay(true);
+  // Let the ESP32 fill each WiFi packet before it goes out. (Before 6 Dec 2026
+  // this was "true", which sent every small piece at once.)
+  piClient.setNoDelay(false);
   txLen = 0;
   piConnected = true;
   piFailLogged = false;
   lastSendMs = millis();
+  lastSendTryMs = 0;                         // the hello goes out at once
 
   // The first frame says who this is.
   queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d",
@@ -274,9 +293,13 @@ void connectPi() {
 }
 
 // Hand the queue to WiFi without ever waiting. What WiFi cannot take now
-// stays in the queue for the next round.
+// stays in the queue for the next round. Nothing is handed over until enough
+// has collected to fill whole packets, or the oldest piece has waited long
+// enough; when the link is behind, the queue is long and every round tries.
 void sendQueued() {
   if (!piConnected || txLen == 0) return;
+  if (txLen < SEND_BATCH_BYTES && millis() - lastSendTryMs < SEND_MAX_WAIT_MS) return;
+  lastSendTryMs = millis();
 
   int sent = send(piClient.fd(), txBuf, txLen, MSG_DONTWAIT);
   if (sent > 0) {
@@ -344,7 +367,7 @@ void handleAudio() {
   // in the numbers tells the Pi exactly how much sound is missing.
   uint32_t seq = audioSeq++;
   if (piConnected) {
-    if (!queueAudio(seq)) droppedFrames++;         // WiFi is behind: this block is lost
+    if (!queueAudio(seq)) droppedFrames++;         // WiFi is 2 seconds behind: this block is lost
     sendQueued();
   }
 }

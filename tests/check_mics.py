@@ -25,6 +25,15 @@ the oldest sound first and never a file being written; the main switch
 closes the port; a busy port and a damaged settings file do not stop
 anything; shutting down finishes the last file.
 
+The sound on the USB disk, with a folder standing in for the disk: a
+batch of the cameras takes the finished minutes along and the disk is
+never woken for the sound alone; sound that has not reached the disk
+is not deleted for its age, but the RAM limit still applies; nothing is
+copied twice, also after a restart; the oldest day goes for video and
+sound together; older sound can be downloaded from the disk and a day
+on the disk can be looked at, both behind the passphrase; what anyone
+can read about the disk copy does not mention the sound.
+
 To try the page against this stand-in on the Mac (modules call port
 3334, the page's addresses are on the port given):
 
@@ -45,7 +54,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from collections import namedtuple
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -55,17 +65,28 @@ from fastapi import FastAPI
 
 from fake_mic_module import FakeModule, tone_frames
 
-from home_automation.api.routes import mics
+from home_automation.api.routes import mics, visitors
+from home_automation.api.visitor_middleware import VisitorMiddleware
+from home_automation.services import archive_service as archive_module
+from home_automation.services import mic_disk_copy as disk_copy_module
 from home_automation.services import mic_download as download_module
 from home_automation.services import mic_receiver_service as receiver_module
 from home_automation.services import passphrase_service as passphrase_module
+from home_automation.services.archive_service import ArchiveService
+from home_automation.services.camera_settings_service import (
+    CameraSettingsService,
+)
+from home_automation.services.mic_disk_copy import MicDiskCopy
 from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import (
     MicStoreService,
     opus_seconds,
+    stored_file,
+    stored_files,
 )
 from home_automation.services.passphrase_service import PassphraseService
+from home_automation.services.visitor_service import VisitorService
 
 
 logging.getLogger("home_automation").setLevel(logging.CRITICAL)
@@ -102,6 +123,59 @@ def wait_until(condition, timeout: float = 5.0) -> bool:
     return bool(condition())
 
 
+class PretendArchive(ArchiveService):
+    """
+    The real disk copy of the cameras, with a folder standing in for
+    the USB disk: nothing is mounted or parked, it is only counted.
+    """
+
+    def __init__(self, settings_service: CameraSettingsService) -> None:
+        super().__init__(settings_service)
+        self.wakes = 0
+        self.parks = 0
+        self.kept_awake = 0
+        self.broken = False
+
+    def _wake_disk(self, archive_root: Path, reason: str) -> None:
+        if self.broken:
+            raise RuntimeError("the disk does not answer")
+
+        self.wakes += 1
+        archive_root.mkdir(parents=True, exist_ok=True)
+
+    def _unmount_and_park(self, archive_root: Path, device: str) -> None:
+        self.parks += 1
+
+    def _read_smart(self, device: str) -> None:
+        pass
+
+    def _free_space(self, archive_root: Path, min_free_gb: int) -> None:
+        # The folder lies on this machine's own drive, which may well
+        # have less free than the Pi's disk must keep. The real rule is
+        # run by check_batch_and_days, with a pretend amount of space.
+        pass
+
+    def stay_awake(self) -> None:
+        self.kept_awake += 1
+        super().stay_awake()
+
+
+def camera_settings_for(folder: Path, disk: Path) -> CameraSettingsService:
+    """Camera settings whose disk copy is on and points at a folder."""
+
+    disk.mkdir(parents=True, exist_ok=True)
+    service = CameraSettingsService(folder / "cameras.json")
+    settings = service.get()
+    settings.archive_enabled = True
+    settings.archive_directory = str(disk)
+    # Only has to exist: it is the sign that the disk is plugged in.
+    settings.archive_disk_device = str(disk)
+    settings.archive_buffer_directory = str(folder / "archive_buffer")
+    service.save(settings)
+
+    return service
+
+
 class Backend:
     """The microphone services and their addresses, in one folder."""
 
@@ -132,12 +206,29 @@ class Backend:
             host=host,
             segment_seconds=segment_seconds,
         )
+        # The USB disk is a folder here. "disk_on" stands for the disk
+        # copy of the cameras being switched on; off until a check
+        # wants it, so the other checks see the rules of RAM alone.
+        self.disk = folder / "disk"
+        self.disk_on = False
+        self.archive = PretendArchive(
+            camera_settings_for(folder / "cameras", self.disk)
+        )
+        self.disk_copy = MicDiskCopy(
+            self.settings,
+            self.storage,
+            self.receiver.files_in_use,
+            lambda: self.disk_on,
+        )
+        self.archive.set_sound_copy(self.disk_copy)
+
         self.store = MicStoreService(
             self.settings,
             self.storage,
             self.receiver.files_in_use,
             lambda: 250,
             free_bytes=lambda: self.free_bytes,
+            waits_for_disk=self.disk_copy.waiting,
         )
 
         self.app = FastAPI()
@@ -145,7 +236,18 @@ class Backend:
         self.app.state.mic_passphrase_service = self.passphrases
         self.app.state.mic_receiver_service = self.receiver
         self.app.state.mic_store_service = self.store
+        self.app.state.mic_disk_copy = self.disk_copy
+        self.app.state.archive_service = self.archive
         self.app.include_router(mics.router)
+
+        # The list of who uses the page is shown in the same tab; its
+        # own checks are in tests/check_visitors.py.
+        self.app.state.visitor_service = VisitorService(
+            folder / "visitors.json",
+            folder / "visitor_names.json",
+        )
+        self.app.include_router(visitors.router)
+        self.app.add_middleware(VisitorMiddleware)
 
 
 def start_api(app: FastAPI, port: int) -> uvicorn.Server:
@@ -379,9 +481,9 @@ def check_passphrase(backend: Backend, good: str) -> None:
         "GET",
         f"{base}/status",
         passphrase=good,
-        header="X-Automations-Passphrase",
+        header="X-Admin-Passphrase",
     )
-    check("the automation header does not open the microphones", code == 401, str(code))
+    check("the admin header does not open the microphones", code == 401, str(code))
 
     code, body = call("GET", f"{base}/settings", passphrase=good)
     check(
@@ -616,6 +718,428 @@ def check_download(backend: Backend, good: str, folder: Path) -> None:
 
     code, _, _ = fetch(f"{base}?{window}", good)
     check("...and the next one after it works", code == 200, str(code))
+
+
+def check_disk_download(backend: Backend, good: str, folder: Path) -> None:
+    """Real stored sound: to the disk in a batch, and back from it."""
+
+    name = "esp32-mic-a1b2"
+    base = f"/api/mics/modules/{name}"
+    ram = backend.storage / name
+    on_disk_folder = backend.disk / "mics" / name
+
+    stretches = module_status(good, name)["stored"]["stretches"]
+    first = stretches[0]
+    stored_seconds = sum(stretch["end"] - stretch["start"] for stretch in stretches)
+    in_ram = sorted(ram.glob("*.opus"))
+
+    _, body = call("GET", "/api/mics/status", passphrase=good)
+    check(
+        "with the disk copy of the cameras off, no sound waits for the disk",
+        body["storage"]["disk"]["running"] is False
+        and body["storage"]["disk"]["waiting_files"] == 0,
+        str(body["storage"]["disk"]),
+    )
+
+    backend.disk_on = True
+
+    _, body = call("GET", "/api/mics/status", passphrase=good)
+    check(
+        "switched on: the page is told how much sound waits for the disk",
+        body["storage"]["disk"]["running"] is True
+        and body["storage"]["disk"]["waiting_files"] == len(in_ram),
+        str(body["storage"]["disk"]),
+    )
+
+    backend.archive.flush(reason="timer")
+    check(
+        "the disk is not woken for the sound alone",
+        backend.archive.wakes == 0 and not on_disk_folder.exists(),
+        str(backend.archive.wakes),
+    )
+
+    # No file is "written a moment ago" any more.
+    time.sleep(1.2)
+    backend.archive.flush(reason="manual")
+    on_disk = sorted(on_disk_folder.rglob("*.opus"))
+    check(
+        "\"Run a batch now\" copies the finished minutes to the disk",
+        backend.archive.wakes == 1 and [path.name for path in on_disk] == [path.name for path in in_ram],
+        f"{len(on_disk)} of {len(in_ram)}",
+    )
+    check("...and the disk is parked after it", backend.archive.parks == 1, str(backend.archive.parks))
+    check(
+        "...under mics/<module>/year/month/day/hour, named as in RAM",
+        all(
+            path.relative_to(on_disk_folder).as_posix()
+            == f"{path.name[0:4]}/{path.name[4:6]}/{path.name[6:8]}/{path.name[9:11]}/{path.name}"
+            for path in on_disk
+        ),
+        str([path.relative_to(on_disk_folder).as_posix() for path in on_disk[:2]]),
+    )
+    check(
+        "...the same sound, with the time of its last write",
+        all(
+            copy.read_bytes() == original.read_bytes()
+            and abs(copy.stat().st_mtime - original.stat().st_mtime) < 0.01
+            for copy, original in zip(on_disk, in_ram)
+        ),
+    )
+    check("...and it stays in RAM too", all(path.exists() for path in in_ram))
+
+    status = module_status(good, name)
+    _, body = call("GET", "/api/mics/status", passphrase=good)
+    today = datetime.fromtimestamp(first["start"], LOCAL_TIME_ZONE).strftime("%Y-%m-%d")
+    check(
+        "the page is told which days the disk holds, and that nothing waits",
+        today in status["disk_days"]
+        and body["storage"]["disk"]["waiting_files"] == 0
+        and body["storage"]["disk"]["copied_files"] == len(on_disk)
+        and body["storage"]["disk"]["days_read_at"] is not None,
+        f"{status.get('disk_days')} {body['storage']['disk']}",
+    )
+
+    backend.archive.flush(reason="manual")
+    check(
+        "the next batch copies nothing twice",
+        call("GET", "/api/mics/status", passphrase=good)[1]["storage"]["disk"]["copied_files"] == len(on_disk),
+    )
+
+    open_text = json.dumps(backend.archive.status()) + json.dumps(backend.archive.known_days())
+    check(
+        "what anyone can read about the disk copy does not mention the sound",
+        "esp32" not in open_text and "sound" not in open_text and "opus" not in open_text,
+        open_text,
+    )
+
+    # --- back from the disk ---------------------------------------------
+    start = first["start"] + 1
+    end = first["start"] + 4
+    window = f"start={start}&end={end}"
+
+    code, _, _ = fetch(f"{base}/download?{window}&source=disk")
+    check("a download from the disk needs the passphrase", code == 401, str(code))
+
+    # As the age rule does once the sound is on the disk.
+    for path in in_ram:
+        path.unlink()
+
+    wakes = backend.archive.wakes
+    code, _, _ = fetch(f"{base}/download?{window}", good)
+    check(
+        "sound that has left RAM is not found there, and the disk is not woken to look",
+        code == 404 and backend.archive.wakes == wakes,
+        f"{code} {backend.archive.wakes - wakes}",
+    )
+
+    awake = backend.archive.kept_awake
+    code, headers, content = fetch(f"{base}/download?{window}&source=disk&format=opus", good)
+    opus = folder / "disk_download.opus"
+    opus.write_bytes(content)
+    check("...but it can be downloaded from the disk", code == 200 and codec(opus) == "opus", f"{code} {codec(opus)}")
+    check("...cut to the time asked for", 2.7 <= duration(opus) <= 3.3, f"{duration(opus):.2f} s")
+    check(
+        "...the disk is woken for it and kept awake while it is read",
+        backend.archive.wakes == wakes + 1 and backend.archive.kept_awake > awake,
+        f"{backend.archive.wakes - wakes} {backend.archive.kept_awake - awake}",
+    )
+
+    code, _, content = fetch(f"{base}/download?{window}&source=disk", good)
+    mp3 = folder / "disk_download.mp3"
+    mp3.write_bytes(content)
+    check("...also as MP3", code == 200 and codec(mp3) == "mp3" and 2.7 <= duration(mp3) <= 3.3, f"{code} {duration(mp3):.2f} s")
+
+    code, _, content = fetch(f"{base}/download?start={first['start'] - 60}&end={time.time() + 60}&source=disk&format=opus", good)
+    whole = folder / "disk_download_all.opus"
+    whole.write_bytes(content)
+    check(
+        "all of it from the disk: every stretch joined, the holes left out",
+        code == 200 and abs(duration(whole) - stored_seconds) <= 0.5,
+        f"{duration(whole):.2f} s against {stored_seconds:.2f} s stored",
+    )
+
+    now = time.time()
+    code, _, _ = fetch(f"{base}/download?start={now - 25 * 3600}&end={now}&source=disk", good)
+    check("more than a day in one download is refused", code == 422, str(code))
+
+    # --- looking at a day on the disk -------------------------------------
+    code, _ = call("GET", f"{base}/disk?day={today}")
+    check("looking at a day on the disk needs the passphrase", code == 401, str(code))
+
+    code, body = call("GET", f"{base}/disk?day={today}", passphrase=good)
+    listed = sum(stretch["end"] - stretch["start"] for stretch in (body or {}).get("stretches", []))
+    check(
+        "a day on the disk can be looked at: its stretches of sound",
+        code == 200
+        and body["files"] == len(on_disk)
+        and abs(body["stretches"][0]["start"] - first["start"]) <= 1.0
+        and abs(listed - stored_seconds) <= 1.0 * len(on_disk),
+        f"{code} {body}",
+    )
+
+    code, body = call("GET", f"{base}/disk?day=2001-01-01", passphrase=good)
+    check("a day without sound is shown as empty", code == 200 and body["files"] == 0 and body["stretches"] == [], f"{code} {body}")
+
+    code, _ = call("GET", f"{base}/disk?day=2026-13-45", passphrase=good)
+    check("a day that does not exist is refused", code == 422, str(code))
+
+    code, _ = call("GET", f"/api/mics/modules/esp32-mic-none/disk?day={today}", passphrase=good)
+    check("a day of an unknown module is refused", code == 404, str(code))
+
+    backend.archive.broken = True
+    code, _, _ = fetch(f"{base}/download?{window}&source=disk", good)
+    code_day, _ = call("GET", f"{base}/disk?day={today}", passphrase=good)
+    backend.archive.broken = False
+    check("a disk that does not answer is said so", code == 503 and code_day == 503, f"{code} {code_day}")
+
+    code, _, _ = fetch(f"{base}/download?{window}&source=disk", good)
+    check("...and the next download works again", code == 200, str(code))
+
+    # --- the switch in the settings ---------------------------------------
+    settings = {"enabled": True, "keep_minutes": 120, "ram_limit_mb": 120, "opus_bitrate_kbps": 32}
+    code, body = call("PUT", "/api/mics/settings", passphrase=good, body={**settings, "disk_copy_enabled": False})
+    _, status = call("GET", "/api/mics/status", passphrase=good)
+    check(
+        "the copy to the disk can be switched off in the settings",
+        code == 200
+        and body["disk_copy_enabled"] is False
+        and status["storage"]["disk"]["enabled"] is False
+        and status["storage"]["disk"]["running"] is False,
+        f"{code} {status['storage']['disk']}",
+    )
+
+    code, body = call("PUT", "/api/mics/settings", passphrase=good, body={**settings, "disk_copy_enabled": True})
+    check("...and on again", code == 200 and body["disk_copy_enabled"] is True, str(code))
+
+    # The other checks see the rules of RAM alone.
+    backend.disk_on = False
+
+
+def check_disk_copy_rules(folder: Path) -> None:
+    """What is copied and what waits, on files made for the purpose."""
+
+    storage = folder / "copy_rules"
+    disk = folder / "copy_rules_disk"
+    settings = MicSettingsService(folder / "copy_rules.json")
+    in_use: set[Path] = set()
+    on = {"disk": True}
+
+    def new_copy() -> MicDiskCopy:
+        return MicDiskCopy(settings, storage, lambda: set(in_use), lambda: on["disk"])
+
+    copy = new_copy()
+    store = MicStoreService(
+        settings,
+        storage,
+        lambda: set(in_use),
+        lambda: 250,
+        free_bytes=lambda: 10_000 * MEGABYTE,
+        waits_for_disk=lambda files: copy.waiting(files),
+    )
+
+    hall = storage / "esp32-mic-hall"
+    room = storage / "esp32-mic-room"
+
+    old = make_file(hall, name_for(3 * 3600), 0.1, 3 * 3600 - 60)
+    recent = make_file(hall, name_for(3600), 0.1, 3600 - 60)
+    writing = make_file(hall, name_for(40), 0.1, 30)
+    fresh = make_file(hall, name_for(3), 0.1, 0)
+    in_use.add(writing)
+
+    def on_disk(path: Path) -> Path:
+        return MicDiskCopy.disk_path(disk, stored_file(path, path.parent.name))
+
+    places = {path: on_disk(path) for path in (old, recent, writing, fresh)}
+
+    store.clean()
+    check("sound past its age stays in RAM while it has not reached the disk", old.exists())
+
+    files, size = copy.copy_waiting(disk)
+    check("a batch copies the finished minutes", files == 2 and places[old].exists() and places[recent].exists(), f"{files} file(s)")
+    check("...and tells how much it was", size == old.stat().st_size + recent.stat().st_size, str(size))
+    check("...but not the file being written", not places[writing].exists())
+    check("...nor one written a moment ago", not places[fresh].exists())
+
+    store.clean()
+    check("once on the disk, sound past its age is deleted from RAM", not old.exists())
+    check("...and younger sound stays in RAM as well", recent.exists())
+
+    check("the next batch copies nothing twice", copy.copy_waiting(disk) == (0, 0))
+
+    # A backend restart forgets what was copied; the disk tells.
+    copy = new_copy()
+    check("after a restart it is not known what is on the disk", recent in copy.waiting([stored_file(recent, "esp32-mic-hall")]))
+    stamp = places[recent].stat().st_mtime_ns
+    check(
+        "...the batch finds it there and does not copy it again",
+        copy.copy_waiting(disk) == (0, 0) and places[recent].stat().st_mtime_ns == stamp,
+    )
+    check("...and from then on it is known", copy.waiting([stored_file(recent, "esp32-mic-hall")]) == set())
+
+    in_use.clear()
+    files, _ = copy.copy_waiting(disk, final=True)
+    check(
+        "the batch of a planned shutdown takes the last files along",
+        files == 2 and places[writing].exists() and places[fresh].exists(),
+        f"{files} file(s)",
+    )
+
+    # --- a disk that stays away ---------------------------------------
+    current = settings.get()
+    current.ram_limit_mb = 5
+    settings.save(current)
+
+    waiting = [
+        make_file(room, name_for(3000 - index * 300), 1, 3000 - index * 300 - 60)
+        for index in range(8)
+    ]
+    store.clean()
+    left = sum(path.stat().st_size for path in storage.rglob("*.opus"))
+    check(
+        "the RAM limit still deletes sound that waits, oldest first",
+        left <= 5 * MEGABYTE and not waiting[0].exists() and waiting[-1].exists(),
+        f"{left / MEGABYTE:.1f} MB",
+    )
+
+    current.ram_limit_mb = 120
+    settings.save(current)
+
+    # --- nothing to wait for --------------------------------------------
+    on["disk"] = False
+    past = make_file(room, name_for(4 * 3600), 0.1, 4 * 3600 - 60)
+    store.clean()
+    check("with the disk copy of the cameras off, sound is deleted for its age as before", not past.exists())
+    on["disk"] = True
+
+    current.disk_copy_enabled = False
+    settings.save(current)
+    past = make_file(room, name_for(4 * 3600), 0.1, 4 * 3600 - 60)
+    check("switched off in the settings, a batch copies no sound", copy.copy_waiting(disk) == (0, 0) and not on_disk(past).exists())
+    store.clean()
+    check("...and sound is deleted for its age as before", not past.exists())
+    current.disk_copy_enabled = True
+    settings.save(current)
+
+    # --- the days on the disk, without waking it --------------------------
+    check("before a first batch no days are known", new_copy().known_days() == {"read_at": None, "modules": {}})
+
+    (disk / "mics" / "not a module" / "2026" / "11" / "01").mkdir(parents=True)
+    copy.note_days(disk)
+    known = copy.known_days()
+    days = sorted({"-".join(path.relative_to(disk / "mics" / "esp32-mic-hall").parts[:3]) for path in places.values()})
+    check(
+        "a batch notes the days of every module",
+        known["modules"] == {"esp32-mic-hall": days} and known["read_at"] is not None,
+        str(known),
+    )
+    check("...still known after a backend restart, from RAM", new_copy().known_days() == known)
+    check(
+        "...and the note in RAM is not taken for a module's sound",
+        (storage / "disk_days.json").exists()
+        and all(stored.path.suffix == ".opus" for stored in stored_files(storage)),
+    )
+
+
+def check_batch_and_days(folder: Path) -> None:
+    """The sound inside the real batch of the cameras, on a folder."""
+
+    disk = folder / "batch_disk"
+    camera_settings = camera_settings_for(folder / "batch", disk)
+    archive = PretendArchive(camera_settings)
+    pending = Path(camera_settings.get().archive_buffer_directory) / "pending"
+    pending.mkdir(parents=True, exist_ok=True)
+
+    storage = folder / "batch_mics"
+    settings = MicSettingsService(folder / "batch_mics.json")
+    copy = MicDiskCopy(settings, storage, lambda: set(), lambda: True)
+    archive.set_sound_copy(copy)
+
+    hall = storage / "esp32-mic-hall"
+    minute = make_file(hall, name_for(600), 0.1, 540)
+    minute_on_disk = MicDiskCopy.disk_path(disk, stored_file(minute, hall.name))
+
+    archive.flush(reason="timer")
+    check("no camera clip waits: no batch, the disk sleeps on", archive.wakes == 0 and not minute_on_disk.exists())
+
+    def camera_clip(minute_of_hour: int) -> Path:
+        name = f"cam_1_2026_12_05_10_{minute_of_hour:02d}_00.mp4"
+        (pending / f"cam1__2026__12__05__10__{name}").write_bytes(b"clip")
+
+        return disk / "cam1" / "2026" / "12" / "05" / "10" / name
+
+    clip = camera_clip(0)
+    archive.flush(reason="timer")
+    check(
+        "a batch for the camera clips takes the sound along",
+        archive.wakes == 1 and clip.exists() and minute_on_disk.exists(),
+        f"{archive.wakes} {clip.exists()} {minute_on_disk.exists()}",
+    )
+    check("...and parks the disk when it is done", archive.parks == 1, str(archive.parks))
+
+    class Broken:
+        def copy_waiting(self, *_args, **_kwargs):
+            raise RuntimeError("sound copy broke")
+
+        def note_days(self, *_args):
+            raise RuntimeError("sound copy broke")
+
+    archive.set_sound_copy(Broken())
+    clip = camera_clip(1)
+    archive.flush(reason="timer")
+    check(
+        "a failing sound copy never fails the batch of the cameras",
+        clip.exists() and archive.status()["last_error"] is None and archive.parks == 2,
+        str(archive.status()["last_error"]),
+    )
+    archive.set_sound_copy(copy)
+
+    # --- the oldest day goes, video and sound together --------------------
+    old_video = disk / "cam1" / "2026" / "11" / "01" / "10" / "cam_1_2026_11_01_10_00_00.mp4"
+    old_sound = disk / "mics" / "esp32-mic-hall" / "2026" / "11" / "01" / "10" / "20261101_100000.opus"
+    older_sound = disk / "mics" / "esp32-mic-room" / "2026" / "10" / "31" / "23" / "20261031_235900.opus"
+
+    for path in (old_video, old_sound, older_sound):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+
+    Usage = namedtuple("Usage", "total used free")
+    real_usage = shutil.disk_usage
+
+    def pretend_usage(path):
+        if Path(path) != disk:
+            return real_usage(path)
+
+        short = any(path.exists() for path in (old_video, old_sound, older_sound))
+
+        return Usage(500 * 1024**3, 0, 0 if short else 100 * 1024**3)
+
+    archive_module.shutil.disk_usage = pretend_usage
+
+    try:
+        ArchiveService._free_space(archive, disk, 20)
+    finally:
+        archive_module.shutil.disk_usage = real_usage
+
+    check(
+        "short of space: the oldest day goes, video and sound together",
+        not old_video.exists() and not old_sound.exists(),
+        f"{old_video.exists()} {old_sound.exists()}",
+    )
+    check("...also a day that holds sound only", not older_sound.exists())
+    check("...and the newer days stay", clip.exists() and minute_on_disk.exists())
+    check(
+        "...the emptied month folders are cleared away",
+        not old_sound.parents[2].exists() and not older_sound.parents[2].exists(),
+    )
+
+    archive._read_disk(disk)
+    archive._remember_days(disk)
+    open_text = json.dumps(archive.status()) + json.dumps(archive.known_days())
+    check(
+        "what anyone can read about the disk copy counts the cameras' days only",
+        archive.status()["disk"]["days"] == 1 and "esp32" not in open_text and "sound" not in open_text,
+        open_text,
+    )
 
 
 def check_lost_sound(backend: Backend, good: str) -> None:
@@ -982,6 +1506,9 @@ def run_checks() -> None:
     receiver_module.SILENCE_TIMEOUT_SECONDS = 2
     # Really 30 seconds; a hole longer than this ends the file.
     receiver_module.MAX_SILENCE_FILL_SECONDS = 1
+    # Really 10 seconds: a file written this recently is left for the
+    # next batch.
+    disk_copy_module.FRESH_FILE_SECONDS = 1
 
     folder = Path(tempfile.mkdtemp(prefix="mics_check_"))
 
@@ -998,11 +1525,14 @@ def run_checks() -> None:
         check_lost_sound(backend, good)
         check_live(backend, good)
         check_download(backend, good, folder)
+        check_disk_download(backend, good, folder)
         check_refusals(backend, good)
         module, thread = check_same_module_twice(backend, good)
         check_switch_and_remove(backend, good, module, thread)
         check_settings(backend, good)
         check_store_rules(folder)
+        check_disk_copy_rules(folder)
+        check_batch_and_days(folder)
         check_main_switch(backend, good)
         check_busy_port_and_damaged_file(folder)
         check_shutdown(backend, good)
@@ -1012,16 +1542,55 @@ def run_checks() -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def copy_to_earlier_days(disk: Path, days: int) -> None:
+    """
+    For trying the page: the sound the pretend disk holds of today is
+    also put there for the days before, so there are older days to
+    choose and download.
+    """
+
+    for path in list((disk / "mics").glob("*/*/*/*/*/*.opus")):
+        module_folder = path.parents[4]
+        began = datetime.strptime(path.stem, "%Y%m%d_%H%M%S")
+
+        if began.date() != datetime.now(LOCAL_TIME_ZONE).date():
+            continue
+
+        for back in range(1, days + 1):
+            earlier = began - timedelta(days=back)
+            target = module_folder / f"{earlier:%Y/%m/%d/%H}" / f"{earlier:%Y%m%d_%H%M%S}.opus"
+
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+                moment = path.stat().st_mtime - back * 86400
+                os.utime(target, (moment, moment))
+
+
 def serve(port: int) -> None:
     folder = Path(tempfile.mkdtemp(prefix="mics_demo_"))
     backend = Backend(folder, 3334, host="0.0.0.0")
+    backend.disk_on = True
     backend.receiver.start()
     backend.store.start()
+
+    def pretend_batches() -> None:
+        # Stands for the batches of the cameras' disk copy, which on the
+        # Pi run every half hour.
+        while True:
+            time.sleep(30)
+            backend.archive.flush(reason="manual")
+            copy_to_earlier_days(backend.disk, 3)
+            backend.disk_copy.note_days(backend.disk)
+
+    threading.Thread(target=pretend_batches, daemon=True).start()
 
     print(f"Stand-in backend on http://127.0.0.1:{port}")
     print("Modules call port 3334, for example:")
     print("  uv run python tests/fake_mic_module.py")
     print(f"Sound is stored under: {backend.storage}")
+    print(f"The pretend USB disk is: {backend.disk} (a batch every 30 s,")
+    print("  and today's sound is also put there for the 3 days before)")
 
     try:
         uvicorn.run(backend.app, host="127.0.0.1", port=port, log_level="warning")

@@ -217,7 +217,7 @@ far:
 | The backend checks it on every address that shows, edits or runs a script, not only the page | A screen alone would stop nobody who calls the address directly |
 | The first visit to the tab sets the passphrase; after that it is asked for every time the page is loaded | Owner's design. Until one is set, the script addresses refuse everyone |
 | Only a salted hash is kept, in `runtime/automation_passphrase.json` | No passphrase in git, in chat or in plain text on the Pi |
-| Forgotten: delete that file on the Pi and the tab asks for a new one. There is no "change passphrase" on the page | Owner's design: changing it needs a login to the Pi |
+| Forgotten: delete that file on the Pi and the tab asks for a new one. There is no "change passphrase" on the page | Owner's design: changing it needs a login to the Pi. Replaced on 6 Dec 2026: this passphrase became the admin password, its file is `runtime/admin_passphrase.json`, and it can be changed in the page |
 | A wrong passphrase is answered after one second, one at a time | Guessing over the internet is held to about one try a second |
 | Scripts started by the Pi itself (the schedule) are not affected | The check sits on the web addresses only |
 
@@ -321,7 +321,7 @@ from scratch. Decided so far:
 
 | Decision | Reason |
 |---|---|
-| The Pi records every module all the time and keeps the last 2 hours, in RAM only | The owner's design. Nothing is written to the system drive |
+| The Pi records every module all the time and keeps the last 2 hours in RAM. Since 6 Dec 2026 the sound also goes to the USB disk (see "Sound on the USB disk" below) | The owner's design. Nothing is written to the system drive |
 | The sub solution has its own RAM limit. With more modules than the limit allows, every module keeps less than 2 hours | The same RAM holds the camera clips waiting for the disk |
 | Stored as Opus at 32 kbps, mono, 16 kHz (28 Nov 2026) | Measured on a recording from each module: about 12 MB an hour per module, so 2 hours of 4 modules is about 100 MB, against 922 MB raw and about 240 MB as FLAC. The owner compared raw and Opus at 16, 24, 32 and 48 kbps by ear without knowing which was which and found them all acceptable; 32 leaves a margin |
 | The sound is stored as the module sends it. Loudness is applied when listening or downloading, as a setting (28 Nov 2026) | The amount can be changed at any time and a loud sound is never spoiled in the stored copy. Of three louder versions the owner preferred the one that levels the volume by itself |
@@ -411,6 +411,188 @@ but it has lost no sound; the owner is content with it as it is.
 | The Wi-Fi, update-over-Wi-Fi and trial (rollback) code is taken over unchanged from the trial firmware; the log on port 23 stays | It is the only part proven by the rollback tests, and a module in a wall cannot be reached by hand |
 | A module never waits for the Wi-Fi when sending: sound that cannot go out within about a quarter of a second is dropped and counted | A stalled connection must not freeze the module or block an update. The Pi stores silence of the same length |
 | The trial still passes on 60 seconds of Wi-Fi alone, not on reaching the Pi | A firmware that cannot reach the Pi can still be replaced over Wi-Fi; one that is rolled back because the Pi was off would be wrong |
+
+### Sound lost over Wi-Fi, and firmware `mic-module-2` (6 Dec 2026)
+
+Measured on 6 Dec 2026: the two modules with a weak Wi-Fi signal were
+losing 18 % and 70 % of their sound, because sending one small packet
+per 16 ms overloads a weak link (figures in
+`docs/hardware-and-network.md`). The note of 28 Nov that module 2 "has
+lost no sound" did not hold over the following days.
+
+| Decision | Reason |
+|---|---|
+| Firmware `mic-module-2` collects eleven blocks (0.18 s) and sends them together as full-size packets, about 23 a second instead of 62, and lets sound wait up to 2 seconds instead of a quarter of a second before a block is given up (6 Dec 2026) | The first, small step: only the sending part of the firmware changes. The sound itself, the way it is packed for the Pi, and the Wi-Fi, update and trial code are untouched, and the Pi needs no change. Accepted with it: live listening is up to 0.2 seconds later, and up to 2 seconds on a bad link |
+| It goes on module 2 first, by an update over Wi-Fi, and is judged by that module's own count of lost sound | The worst module shows soonest whether it helps, and the trial brings the old firmware back if the new one cannot join the Wi-Fi |
+| If that is not enough, the next step is to send the sound compressed | Fewer bytes on the air. It changes how the sound is packed, so firmware, Pi and stand-in change together, and the owner judges the sound by ear first |
+
+`mic-module-2` compiles (esp32 package 2.0.6: program 59 % of the
+space, 115 KB of fixed memory of which 65 KB is the 2-second queue).
+
+The owner put it on module 2 over Wi-Fi the same afternoon. It passed
+its trial. After three minutes at -73 dBm it had lost no sound (before:
+about 70 %), it answered a ping in 24 ms on average while sending
+(before: 450 to 500 ms), and 149 KB of memory were free. The owner
+listened live: no break and no disturbance. Module 1, still on
+`mic-module-1`, stopped losing sound at the same time and answered in
+8 ms: module 2 had been keeping the shared Wi-Fi channel busy. So the
+step is enough and compressing the sound is not needed for now.
+Modules 1 and 3 are to get `mic-module-2` as well.
+
+## Next round of changes (agreed 6 Dec 2026)
+
+The owner's list of 6 Dec 2026. All of it is built (see below the
+table), except the download that skips pictures, which the owner put
+aside.
+
+| Decision | Reason |
+|---|---|
+| A part inside the Microphones tab (labelled "Over") shows who has the page open, on which tab, and what they pressed, with a history | The owner wants to know what family members do on the page. No login is added for it |
+| Each device is shown with what the Pi can know by itself (address, browser, a name from the router if it can be had). The owner can give a device a name when he wants; an unnamed device is still listed | Owner's choice |
+| That history lives in RAM only, 3 to 4 days or what fits safely; lost at a Pi restart | Owner's choice |
+| The microphone sound is also copied to the USB disk, in the same batch as the camera clips, "Run a batch now" included. The disk is never woken for sound alone | The owner wants a longer history than RAM can hold. It replaces the rule that the sound is never written to the USB disk |
+| The sound on the disk is kept for the same days as the video | Owner's choice |
+| Sound on the disk is readable by anyone who takes the disk; accepted | Told to the owner, his call |
+| The Recordings tab shows a calendar per camera of the days the disk copy holds, from the list the last batch read (up to 30 minutes old), without waking the disk | So he sees what can be downloaded before choosing a time |
+| The disk copy has no download limit any more and downloads may run side by side, with no cap. The cloud copy keeps its limit | Owner's choice. It replaces "6 hours in 15 minutes, one at a time" for the disk copy |
+| A download longer than 1 hour asks for the admin password | Against misuse by others in the house |
+| One admin password for the page: the Automations tab, every relay button, and every button that changes something (stop and start recording, removing a camera or a Backblaze account, and what comes later). Each such click asks for it, unless "admin mode" was switched on once with the password at the top of the page | Anyone in the house, a child included, can press the relay buttons today. It replaces "no login on the rest of the page" for actions; looking stays open |
+| Two passwords only: the admin one, and the one of the "Over" tab, which stays separate | Owner's design |
+| Both passwords can be changed in the page, by giving the present one and the new one | Owner's request. It replaces "there is no change passphrase on the page" |
+| A download that skips pictures to make a small file is put aside | The owner will come back to it later |
+| Admin mode is never remembered on the device: it is forgotten when the browser or the app is closed (owner, 6 Dec 2026) | Anyone holding his phone must not have admin power. It is kept in the page's memory only, so loading the page again forgets it too |
+| The camera addresses in the CCTV settings and the Backblaze keys for the Mac downloader stay readable without the admin password (owner, 6 Dec 2026) | Asked and declined by the owner. Looking stays open |
+| The disk is not wiped to make sound and video cover the same days (6 Dec 2026) | The owner's idea, dropped after it was explained: the disk deletes by whole day, oldest first, so a day's sound goes only together with that day's video, and in about 18 days both cover the same days by themselves |
+| The owner's present Automations passphrase is the admin password; its file is renamed by the backend | Nothing new to set |
+| A request made on the Pi itself passes without the admin password | The automation scripts switch relays by calling the Pi's own address. Added by the assistant, agreed by the owner the same day. A visitor through Tailscale also arrives from the Pi's own address and is told apart by a header Tailscale adds to every request (read in Tailscale's source on 6 Dec 2026). The other way would be a secret the scripts send, which needs the scripts on the Pi restored from their templates |
+| "Check now" in the Public IP tab, the test of a Backblaze account and live view's resync ask for the admin password too | "Every button that changes something". Added by the assistant under the owner's rule |
+| The password form offers "switch admin mode on" as a tick box | Added by the assistant, so one typing can serve the following clicks |
+
+| The owner agreed on 6 Dec 2026 to the additions above marked "added by the assistant": requests from the Pi itself, the three extra buttons, the tick box; and to the Automations tab being shown only in admin mode | Confirmed by the owner after the admin password was built |
+| The cloud copy's downloads also run side by side; only its count of minutes stays | "The cloud copy keeps its limit", as agreed. One download at a time is gone for both copies |
+| A full day (24 hours) is the longest stretch in one file from the disk copy | Agreed with the owner: "any length up to a full day in one file" |
+| The length over which the password is asked is a setting in the CCTV tab, 60 minutes by default | The owner's figure; a setting so that it is not fixed in the code |
+| The list of days for the calendar is kept in RAM beside the waiting clips, not only in the backend's memory | So an update of the backend does not empty the calendar until the next batch. Added by the assistant |
+
+### Downloads and calendar, built 6 Dec 2026
+
+Written and checked on the Mac (`tests/check_recordings.py`): the disk
+copy has no limit and takes a full day in one file; the cloud copy
+keeps its limit; three downloads ran side by side; a two-hour download
+is refused without a ticket, a ticket needs the admin password, opens
+only its own stretch and is good once; the days list is noted by a
+batch, survives a backend restart and a damaged list counts as empty.
+The tab was tried in a browser against a stand-in: the calendar, the
+lengths up to 24 hours, and a two-hour download asking for the
+password.
+
+Not seen on the Pi yet. To be tried there by the owner: the calendar
+after the first batch; a long download from the disk copy with the
+password; two downloads at once, with an eye on the banner's readings;
+a download of many hours (a file of 20 GB and more has never been
+made; the largest tried is 4.5 GB).
+
+Noticed in the browser trial: a download given up half way stayed
+"being sent" in the tab until the stand-in was stopped. The request
+went through the Mac's development server, which may hold the
+connection open; whether the Pi itself shows the same is not known. It
+no longer blocks anything, since downloads do not wait for each other.
+
+### Sound on the USB disk, built 6 Dec 2026
+
+How it works: the sound is recorded to RAM as before. Every batch the
+cameras' disk copy runs ("Run a batch now" and the batch of a planned
+shutdown included) also copies the finished minutes that are not on
+the disk yet to `mics/<module>/YYYY/MM/DD/HH/`, with the same file
+names. A batch is never started for the sound, so with no camera clip
+waiting the disk sleeps on. The copy in RAM stays and is deleted by
+the rules of RAM. When the disk runs short, the oldest day is deleted
+for video and sound together. In the "Over" tab a download can be
+taken "From the USB disk": a day from the list the last batch noted,
+a start and an end time; "Show what the disk holds that day" lists
+the stretches of sound. Only those two wake the disk.
+
+Choices made by the assistant while building, told to the owner the
+same day and still his to overrule:
+
+| Choice | Reason |
+|---|---|
+| A minute that has not reached the disk yet is not deleted from RAM for its age. The RAM limit and giving way to the camera clips still delete it | Without it, a keep time close to the batch interval (30 minutes) loses the minutes that were too young at one batch and too old before the next. RAM use stays under the same limit as before |
+| A switch in the tab's settings, "Also keep the sound on the USB disk", on by default | So it can be stopped without touching the cameras' disk copy |
+| A download from the disk is chosen by day, start and end; one download holds a day at most | The page takes the whole file into the browser before saving it. A day is about 290 MB per module as Opus |
+| A download from the disk also takes the newest minutes that are still only in RAM | So a stretch that ends "now" is whole |
+| Looking at a day shows its stretches from the files' names and times, exact to about a second, without reading the sound | Reading every file of a day would take the disk much longer |
+| The sound on the disk of a module taken off the list stays until its days are deleted. It can be downloaded only while the module is on the list | Deleting on the disk by the module list would wipe everything the day the list is damaged or emptied |
+| A day that holds sound but no video counts as a day when space is freed | Otherwise it would never be deleted |
+| The cameras' open status, calendar and activity log say nothing about the sound | The tab is called "Over" so that others do not learn what it is |
+
+Written and checked on the Mac (`tests/check_mics.py`, with a folder
+standing in for the disk and the real batch code): no batch for the
+sound alone; a batch for a camera clip takes the sound along and parks
+the disk; nothing is copied twice, also after a backend restart; a
+failing sound copy does not fail the cameras' batch; the oldest day
+goes for video and sound together; a download from the disk in Opus
+and MP3, cut to the second; the passphrase on both new addresses. The
+tab was tried in a browser against a stand-in.
+
+Not seen on the Pi yet. To be tried there by the owner: after an
+update and one batch, "On the USB disk" on a module's card shows
+today; a download "From the USB disk" of a time older than RAM holds,
+by ear; that the disk is heard to rest again a few minutes after it.
+Not measured: how long a batch takes with the sound (about 30 small
+files per module more), and how long the Pi needs to make a day of
+MP3.
+
+### Who uses the page, built 6 Dec 2026
+
+How it works: a small piece in front of the backend notes every call
+to the Pi's addresses. The page adds to each of its calls a name it
+made up for its browser the first time, the tab that is open, and
+whether it is on screen. From these the Pi keeps a list of devices and
+a history: opened the page, went to a tab, pressed a button (done or
+refused), left. The owner sees it inside the "Over" tab, under "Who
+uses the page", and can give a device a name there.
+
+Choices made by the assistant while building, told to the owner the
+same day and still his to overrule:
+
+| Choice | Reason |
+|---|---|
+| The page keeps a made-up name for its browser in that browser (localStorage) | Without it a phone is a new device every time its address changes: at home against outside, or a new address from the router. It is no password and opens nothing; admin mode is still never kept on a device |
+| The Pi notes the calls itself, in front of the backend; the page only adds the three headers | A visitor cannot go round it, and a page that sends nothing is still listed by address and browser |
+| No new address for "I am here". The banner's call every 3 seconds is the sign; silent for 150 seconds means left | Nothing new is open to anyone. A page in the background calls rarely and is shown as "in the background", not as left |
+| A device is one browser. The app and Chrome on the same phone are two devices; at home they share a name through the phone's hardware address | That is what the Pi can know |
+| "What they pressed" is every call that changes something, with done, refused or failed; also a wrong admin password, a wrong passphrase on the Over tab, listening live, and downloads | A button that changes nothing on the Pi (ticking a camera in Live View) is not seen |
+| The Pi's own scripts and programs like the Mac downloader are listed too, apart from the page | So a relay switched by a script is not a riddle |
+| The owner's own visits are listed like everybody's | No way to tell him apart without a login |
+| The names given to devices are kept in `runtime/visitor_names.json`; the history is in RAM only, 4 days and 5000 lines at most | The owner asked for RAM only for the history; typing the names again after every Pi restart would be a nuisance |
+| No name from the router | Asked the ZTE on 6 Dec 2026 from the Mac: for an address it answers with the address itself. Its list of device names is only on its admin page, behind its login. The hardware address is shown instead, read from the Pi's own table |
+
+Written and checked on the Mac (`tests/check_visitors.py`, with a
+pretend clock), and the tab was tried in a browser against a stand-in:
+the tabs opened, a device named, the history, the phone layout.
+
+Not seen on the Pi yet. To be tried there by the owner: that his
+phone on Wi-Fi shows "at home" with a hardware address; that the same
+phone on mobile data is the same device, marked "from outside", with
+the address the visitor really has (this rests on Tailscale passing
+the visitor's address on, which was not seen here); that the Android
+app is listed; that an automation script appears as the Pi itself.
+
+### Admin password, built 6 Dec 2026
+
+Written and checked on the Mac (`tests/check_admin_password.py`: all 24
+addresses that change something refuse without the password, the
+microphone addresses keep their own, both passwords can be changed),
+and the page was tried in a browser against a stand-in: set on the
+first visit, a relay button asking, a wrong password, admin mode on
+and off, the Automations tab, changing the password, the phone layout.
+
+Not seen on the Pi yet. To be tried there by the owner: that his
+Automations passphrase is accepted as the admin password; that a relay
+button asks from outside the home, on mobile data (this proves that
+Tailscale's requests are not taken for the Pi's own); that an
+automation script still switches its relay; the Android app.
 
 ## Decided against
 

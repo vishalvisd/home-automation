@@ -1,3 +1,6 @@
+import { adminFetch } from "./adminApi";
+
+
 async function readError(response) {
   try {
     const body = await response.json();
@@ -18,7 +21,7 @@ export async function getBackendHealth() {
 }
 
 export async function sendRelayCommand(relayKey, command) {
-  const response = await fetch(
+  const response = await adminFetch(
     `/api/relays/${relayKey}/${command}`,
     {
       method: "POST",
@@ -46,7 +49,7 @@ export async function getWateringStatus() {
 }
 
 export async function startWatering() {
-  const response = await fetch("/api/watering/start", {
+  const response = await adminFetch("/api/watering/start", {
     method: "POST",
   });
 
@@ -58,7 +61,7 @@ export async function startWatering() {
 }
 
 export async function stopWatering() {
-  const response = await fetch("/api/watering/stop", {
+  const response = await adminFetch("/api/watering/stop", {
     method: "POST",
   });
 
@@ -80,7 +83,7 @@ export async function getWateringSettings() {
 }
 
 export async function saveWateringSettings(settings) {
-  const response = await fetch("/api/watering/settings", {
+  const response = await adminFetch("/api/watering/settings", {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",

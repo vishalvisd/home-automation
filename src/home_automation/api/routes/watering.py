@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from home_automation.api.guards import AdminRequired
 from home_automation.api.dependencies import (
     get_watering_scheduler_service,
     get_watering_service,
@@ -42,7 +43,7 @@ SchedulerServiceDependency = Annotated[
 ]
 
 
-@router.post("/start")
+@router.post("/start", dependencies=[AdminRequired])
 def start_watering(
     service: WateringServiceDependency,
 ) -> dict[str, str]:
@@ -65,7 +66,7 @@ def start_watering(
     }
 
 
-@router.post("/stop")
+@router.post("/stop", dependencies=[AdminRequired])
 def stop_watering(
     service: WateringServiceDependency,
 ) -> dict[str, str]:
@@ -96,7 +97,7 @@ def get_settings(
     return service.get()
 
 
-@router.put("/settings")
+@router.put("/settings", dependencies=[AdminRequired])
 def save_settings(
     settings: WateringSettings,
     service: SettingsServiceDependency,

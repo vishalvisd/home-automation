@@ -1,6 +1,7 @@
 """
 The home's public internet address and its last changes, for the
-Public IP tab. No passphrase, by the owner's choice (29 Nov 2026).
+Public IP tab. Looking needs no password, by the owner's choice
+(29 Nov 2026); "Check now" and the setting ask for the admin one.
 """
 
 from typing import Annotated
@@ -8,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from home_automation.api.guards import AdminRequired
 from home_automation.api.dependencies import get_public_ip_service
 from home_automation.services.public_ip_service import PublicIpService
 
@@ -35,7 +37,7 @@ def public_ip(service: ServiceDependency) -> dict:
     return service.status()
 
 
-@router.post("/check")
+@router.post("/check", dependencies=[AdminRequired])
 def public_ip_check(service: ServiceDependency) -> dict:
     """Check now instead of waiting for the hour. A check made less
     than a minute ago is not made again."""
@@ -43,7 +45,7 @@ def public_ip_check(service: ServiceDependency) -> dict:
     return service.check_now()
 
 
-@router.put("/settings")
+@router.put("/settings", dependencies=[AdminRequired])
 def public_ip_settings(
     settings: PublicIpSettings,
     service: ServiceDependency,

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Download,
   Film,
@@ -11,6 +13,7 @@ import {
   checkStretch,
   downloadAddress,
   getDayClips,
+  getDownloadTicket,
   getRecordingsStatus,
 } from "../services/recordingsApi";
 
@@ -18,8 +21,19 @@ import {
 const REFRESH_SECONDS = 15;
 const REFRESH_SECONDS_WHILE_DOWNLOADING = 2;
 
-// In minutes. Those over the limit set on the Pi are not offered.
-const LENGTHS = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 360];
+// In minutes. The disk copy offers all of them, up to a full day in
+// one file; the cloud copy those within its limit set on the Pi.
+const LENGTHS = [
+  5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 360,
+  480, 600, 720, 960, 1200, 1440,
+];
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June", "July",
+  "August", "September", "October", "November", "December",
+];
+
+const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 const SOURCES = [
   {
@@ -105,6 +119,134 @@ function byHour(clips) {
   return hours;
 }
 
+// "2026-12" one month earlier or later.
+function shiftMonth(month, by) {
+  const [year, number] = month.split("-").map(Number);
+  const moved = new Date(Date.UTC(year, number - 1 + by, 1));
+
+  return `${moved.getUTCFullYear()}-${String(moved.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+// "2026-12-06" -> "6 Dec".
+function shortDay(day) {
+  const [, month, number] = day.split("-").map(Number);
+
+  return `${number} ${MONTHS[month - 1].slice(0, 3)}`;
+}
+
+// A month with the days the disk copy holds for one camera marked.
+// The list is the one the last batch noted, so showing it does not
+// wake the disk.
+function DaysCalendar({ days, readAt, day, onPick }) {
+  const [month, setMonth] = useState(() => day.slice(0, 7));
+
+  // A day typed in the date field brings its month into view.
+  useEffect(() => {
+    if (day) {
+      setMonth(day.slice(0, 7));
+    }
+  }, [day]);
+
+  if (!readAt) {
+    return (
+      <p className="mt-4 rounded-2xl bg-coffee/5 p-4 text-sm text-slate-600">
+        Which days are on the disk is not known yet. The Pi notes them
+        at every batch; the list is here after the next one.
+      </p>
+    );
+  }
+
+  const stored = new Set(days);
+  const [year, number] = month.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  // Monday first.
+  const blanks = (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
+  const inMonth = days.filter((stored_day) => stored_day.startsWith(month));
+
+  return (
+    <div className="mt-4 max-w-sm rounded-2xl bg-coffee/5 p-4 text-sm">
+      <p className="text-slate-700">
+        <span className="font-semibold text-slate-900">
+          {days.length === 0
+            ? "Nothing is on the disk for this camera."
+            : `${days.length} day${days.length === 1 ? "" : "s"} on the disk, ${shortDay(days[0])} to ${shortDay(days[days.length - 1])}.`}
+        </span>
+      </p>
+
+      <div className="mt-3 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => setMonth(shiftMonth(month, -1))}
+          aria-label="The month before"
+          className="rounded-lg p-1.5 text-slate-700 hover:bg-coffee/10"
+        >
+          <ChevronLeft size={16} />
+        </button>
+
+        <span className="font-semibold text-slate-900">
+          {MONTHS[number - 1]} {year}
+          <span className="ml-2 font-normal text-slate-500">
+            {inMonth.length} day{inMonth.length === 1 ? "" : "s"}
+          </span>
+        </span>
+
+        <button
+          type="button"
+          onClick={() => setMonth(shiftMonth(month, 1))}
+          aria-label="The month after"
+          className="rounded-lg p-1.5 text-slate-700 hover:bg-coffee/10"
+        >
+          <ChevronRight size={16} />
+        </button>
+      </div>
+
+      <div className="mt-2 grid grid-cols-7 gap-1 text-center text-xs">
+        {WEEKDAYS.map((name) => (
+          <span key={name} className="py-1 text-slate-500">
+            {name}
+          </span>
+        ))}
+
+        {Array.from({ length: blanks }, (_, index) => (
+          <span key={`blank-${index}`} />
+        ))}
+
+        {Array.from({ length: daysInMonth }, (_, index) => {
+          const date = `${month}-${String(index + 1).padStart(2, "0")}`;
+          const has = stored.has(date);
+          const chosen = date === day;
+
+          return (
+            <button
+              key={date}
+              type="button"
+              disabled={!has}
+              onClick={() => onPick(date)}
+              aria-label={`${index + 1} ${MONTHS[number - 1]}: ${has ? "recordings on the disk" : "nothing on the disk"}`}
+              aria-pressed={chosen && has}
+              className={`rounded-lg py-1.5 font-semibold transition ${
+                chosen && has
+                  ? "bg-coffee text-white"
+                  : has
+                    ? "bg-coffee/15 text-slate-900 hover:bg-coffee/30"
+                    : "text-slate-300"
+              }`}
+            >
+              {index + 1}
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="mt-3 text-xs text-slate-500">
+        Brown days have recordings; pick one to choose it. As the Pi
+        found it at the last batch, at {clock(readAt).slice(0, 5)} on{" "}
+        {shortDay(readAt.slice(0, 10))}.
+      </p>
+    </div>
+  );
+}
+
 export default function RecordingsPanel({ active }) {
   const [status, setStatus] = useState(null);
   const [statusError, setStatusError] = useState("");
@@ -135,7 +277,9 @@ export default function RecordingsPanel({ active }) {
       // A download just started stops being "just started" once the
       // Pi shows it, or after a few seconds if it was over at once.
       setStarted((current) =>
-        current && (fresh.download || Date.now() - current.at > 8000)
+        current
+        && (fresh.downloads.some((one) => one.file_name === current.name)
+          || Date.now() - current.at > 8000)
           ? null
           : current,
       );
@@ -144,7 +288,7 @@ export default function RecordingsPanel({ active }) {
     }
   }
 
-  const downloading = Boolean(status?.download);
+  const downloading = (status?.downloads?.length || 0) > 0;
 
   useEffect(() => {
     if (!active) {
@@ -210,17 +354,40 @@ export default function RecordingsPanel({ active }) {
     }
   }
 
-  function download() {
+  async function download() {
+    // The start as the Pi understood it, without the time zone.
+    const start = found.start.slice(0, 19);
+    let ticket = null;
+
+    // A long download asks for the admin password first.
+    if (found.needs_password) {
+      setPending("ticket");
+
+      try {
+        ticket = await getDownloadTicket(
+          found.source,
+          found.camera,
+          start,
+          found.minutes,
+        );
+      } catch (problem) {
+        setError(problem.message);
+        return;
+      } finally {
+        setPending(null);
+      }
+    }
+
     // The browser fetches the file itself, so it shows its own
     // progress and the file never passes through this page.
     const link = linkRef.current;
 
-    // The start as the Pi understood it, without the time zone.
     link.href = downloadAddress(
       found.source,
       found.camera,
-      found.start.slice(0, 19),
+      start,
       found.minutes,
+      ticket,
     );
     link.click();
 
@@ -229,15 +396,23 @@ export default function RecordingsPanel({ active }) {
     window.setTimeout(refreshStatus, 1000);
   }
 
-  // The disk copy and the cloud copy each have a limit of their own.
+  // Only the cloud copy has a limit; the disk copy has none.
   const limit = status?.limits?.[source];
-  const copyName = source === "disk" ? "disk copy" : "cloud copy";
+  const passwordOver = status?.password_over_minutes ?? 60;
   const sources = status?.sources;
   const sourceState = sources?.[source];
   const cameras = status?.cameras || [];
-  const lengths = LENGTHS.filter(
-    (length) => !limit || length <= limit.minutes,
-  );
+  const longest = limit?.max_minutes ?? 360;
+  const lengths = LENGTHS.filter((length) => length <= longest);
+
+  // A length the other copy does not offer falls back to its longest.
+  useEffect(() => {
+    if (minutes > longest) {
+      setMinutes(lengths[lengths.length - 1]);
+    }
+  }, [longest]);
+
+  const diskDays = status?.disk_days;
 
   const dayShown =
     shown
@@ -250,7 +425,7 @@ export default function RecordingsPanel({ active }) {
     ? shown.clips.reduce((total, clip) => total + clip.size, 0)
     : 0;
 
-  const running = status?.download;
+  const running = status?.downloads || [];
   const last = status?.last_download;
   const ready = Boolean(camera && day && startClock && sourceState?.available);
 
@@ -282,49 +457,69 @@ export default function RecordingsPanel({ active }) {
 
       {limit && (
         <div className="mt-6 rounded-2xl bg-coffee/5 p-4 text-sm text-slate-700">
-          <p>
-            <span className="font-semibold text-slate-900">Limit: </span>
-            {minutesText(limit.minutes)} of video in every{" "}
-            {minutesText(limit.window_minutes)}, for the disk copy and
-            for the cloud copy separately.{" "}
-            <span className="font-semibold text-slate-900">
-              Left now for the {copyName}: {minutesText(limit.left_minutes)}.
-            </span>
-            {limit.used_minutes > 0 && limit.next_free_seconds > 0 && (
-              <> More is free again in about {waitText(limit.next_free_seconds)}.</>
-            )}
-          </p>
+          {limit.unlimited ? (
+            <p>
+              <span className="font-semibold text-slate-900">
+                No limit for the disk copy:
+              </span>{" "}
+              any stretch up to {minutesText(limit.max_minutes)} in one
+              file, and several downloads at the same time.
+            </p>
+          ) : (
+            <p>
+              <span className="font-semibold text-slate-900">
+                Limit for the cloud copy:{" "}
+              </span>
+              {minutesText(limit.minutes)} of video in every{" "}
+              {minutesText(limit.window_minutes)}.{" "}
+              <span className="font-semibold text-slate-900">
+                Left now: {minutesText(limit.left_minutes)}.
+              </span>
+              {limit.used_minutes > 0 && limit.next_free_seconds > 0 && (
+                <> More is free again in about {waitText(limit.next_free_seconds)}.</>
+              )}
+            </p>
+          )}
 
           <p className="mt-1 text-xs text-slate-500">
-            For longer stretches use the downloader on the Mac. The
-            limit can be changed under CCTV Cameras, Settings.
+            A download longer than {minutesText(passwordOver)} asks for
+            the admin password. Both figures can be changed under CCTV
+            Cameras, Settings.
           </p>
         </div>
       )}
 
-      {(running || started || last) && (
+      {(running.length > 0 || started || last) && (
         <div className="mt-4 rounded-2xl border border-coffee/15 p-4 text-sm">
-          {running ? (
-            <>
-              <p className="font-semibold text-slate-900">
-                Sending {running.file_name}
-              </p>
+          {running.length > 0 ? (
+            <div className="space-y-4">
+              {running.map((one) => (
+                <div key={one.number}>
+                  <p className="font-semibold text-slate-900">
+                    Sending {one.file_name}
+                  </p>
 
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-coffee/15">
-                <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
-                  style={{
-                    width: `${Math.min(100, (100 * running.sent_bytes) / running.total_bytes)}%`,
-                  }}
-                />
-              </div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-coffee/15">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all"
+                      style={{
+                        width: `${Math.min(100, (100 * one.sent_bytes) / one.total_bytes)}%`,
+                      }}
+                    />
+                  </div>
 
-              <p className="mt-2 text-slate-600">
-                {size(running.sent_bytes)} of {size(running.total_bytes)},{" "}
-                {running.clips} clips. If you started it here, the file
-                is in your browser&apos;s downloads.
+                  <p className="mt-2 text-slate-600">
+                    {size(one.sent_bytes)} of {size(one.total_bytes)},{" "}
+                    {one.clips} clips.
+                  </p>
+                </div>
+              ))}
+
+              <p className="text-xs text-slate-500">
+                A file you started here is in your browser&apos;s
+                downloads.
               </p>
-            </>
+            </div>
           ) : started ? (
             <p className="text-slate-700">
               Starting {started.name}...
@@ -431,6 +626,18 @@ export default function RecordingsPanel({ active }) {
           {pending === "day" ? "Looking..." : "Show what is stored"}
         </button>
       </div>
+
+      {source === "disk" && diskDays && camera && (
+        <DaysCalendar
+          days={diskDays.cameras[camera] || []}
+          readAt={diskDays.read_at}
+          day={day}
+          onPick={(picked) => {
+            setDay(picked);
+            forget();
+          }}
+        />
+      )}
 
       {dayShown && (
         <div className="mt-4 rounded-2xl bg-coffee/5 p-4 text-sm">
@@ -563,14 +770,24 @@ export default function RecordingsPanel({ active }) {
           ) : null}
 
           {found.allowed ? (
-            <button
-              type="button"
-              onClick={download}
-              className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white"
-            >
-              <Download size={15} />
-              Download {found.file_name}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={download}
+                disabled={pending !== null}
+                className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+              >
+                <Download size={15} />
+                Download {found.file_name}
+              </button>
+
+              {found.needs_password && (
+                <p className="mt-2 text-xs text-slate-500">
+                  Longer than {minutesText(passwordOver)}: it asks for
+                  the admin password first.
+                </p>
+              )}
+            </>
           ) : (
             <p className={`${found.clips > 0 ? "mt-3 " : ""}font-semibold text-red-700`}>
               {found.reason}

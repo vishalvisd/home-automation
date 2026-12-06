@@ -248,6 +248,8 @@ runtime/
 ├── recording_stats.json     hourly clip counters per camera and copy, written hourly
 ├── mics.json                room microphone modules, room names and limits
 ├── mic_passphrase.json      salted hash of the microphone passphrase
+├── admin_passphrase.json    salted hash of the admin password
+├── visitor_names.json       the names the owner gave to devices ("Who uses the page")
 └── automations/
     ├── restart_router.py
     ├── restart_cameras.py
@@ -568,6 +570,60 @@ GET  /api/automations/{key}
 PUT  /api/automations/{key}
 POST /api/automations/{key}/restore
 POST /api/automations/{key}/run
+
+Every one of these asks for the admin password, the two that only show
+a script included.
+
+Admin password
+
+Looking at the page is open to anyone who can reach it. Every button
+that changes something asks for the admin password (owner, 6 Dec
+2026): relays, watering, recording and uploads, "Run a batch now",
+every Save, the Backblaze accounts, live view's resync, the Public IP
+tab's "Check now" and setting, and the whole Automations tab. The
+"Over" tab keeps a password of its own, so there are two in all.
+
+The backend checks it: api/guards.py holds the guard (AdminRequired),
+and it is on every POST, PUT and DELETE outside /api/mics and on every
+/api/automations address. The page sends the password in the
+X-Admin-Passphrase header (adminFetch in
+frontend/src/services/adminApi.js).
+
+Admin mode. A click asks for the password in a small form
+(AdminGate.jsx). "Admin mode is off" at the top of the page, or the
+tick box in that form, switches admin mode on: the page then keeps the
+password in its memory and the buttons stop asking. It is never stored
+on the device; closing the browser or the app, or loading the page
+again, forgets it. The Automations tab shows the scripts only while
+admin mode is on.
+
+Set, change, forgotten. The first visit to the page sets the password
+(until then the guarded buttons do nothing). "Change admin password"
+asks for the present one and the new one. Only a salted hash is kept,
+in runtime/admin_passphrase.json; forgotten means deleting that file
+on the Pi. A wrong password is answered after one second.
+
+From the Pi itself. A request made on the Pi to 127.0.0.1 passes
+without a password: the automation scripts switch relays that way, and
+scripts/install_go2rtc.sh asks for a live view sync. Tailscale Funnel
+also reaches the backend from the Pi's own address; its requests are
+told apart by the X-Forwarded-Host header that Tailscale adds to every
+request it passes on, so a visitor from outside is always asked. The
+development server on the Mac marks its requests the same way
+(xfwd in frontend/vite.config.js).
+
+Not affected: the watering schedule and the nightly router restart,
+which run inside the backend.
+
+GET  /api/admin/passphrase          open: whether a password is set
+POST /api/admin/passphrase          set it the first time
+POST /api/admin/passphrase/check
+POST /api/admin/passphrase/change   {"current": "...", "new": "..."}
+
+tests/check_admin_password.py checks all of it on the Mac. It reads
+the backend's own list of addresses, so a new address that changes
+something and has no guard makes it fail. With --serve 8011 it is a
+stand-in backend for looking at the page.
 
 CCTV subsystem
 
@@ -1038,8 +1094,10 @@ than twice archive_buffer_reserve_mb free. One batch is:
 mount the disk (this spins it up)
   -> copy every waiting clip, oldest first, to <archive_directory>/camN/YYYY/MM/DD/,
      same file names as the cloud copy, fsync, verify size, delete from RAM
+  -> copy the room microphones' finished minutes to <archive_directory>/mics/
+     (see "Room microphones"; never a reason for a batch by itself)
   -> while free space < archive_min_free_gb: delete the oldest day
-     (all cameras) in one go
+     (all cameras, and the microphones' sound of that day) in one go
   -> read the disk's SMART counters for the UI
   -> sync, unmount, park the disk (hdparm -y)
 
@@ -1091,8 +1149,8 @@ Recordings tab: downloads in the page
 
 The Recordings tab downloads a stretch of one camera as one video file,
 from any browser that can open the page, at home or through the
-internet address. It is for short stretches; the downloader on the Mac
-(downloader/) stays for anything longer and for time-lapse.
+internet address. From the disk copy it can be any stretch up to a
+full day; the downloader on the Mac (downloader/) stays for time-lapse.
 
 The source is chosen in the tab: the disk copy (full quality, read from
 the USB disk) or the cloud copy (small, fetched back from Backblaze by
@@ -1122,15 +1180,34 @@ left out. A clip cut short (no index) is left out and logged. The old
 .mp4 together are refused. All times are Asia/Kolkata, wherever the
 browser is.
 
-The limit (ClipDownloadService). The downloads of one copy together
-may ask for at most recordings_limit_minutes of video (360, six hours)
-within recordings_limit_window_minutes (15). The disk copy and the
-cloud copy are counted separately, so each has its own six hours. The
-tab offers lengths from 5 minutes to 6 hours, up to the limit set. One download
-runs at a time, whichever the copy. Both figures are settings in the
-CCTV tab. What was downloaded is
-remembered in memory only; a backend restart starts the count again. A
-download that breaks off still counts.
+The limits (ClipDownloadService), as the owner set them on 6 Dec 2026.
+The disk copy has none: the tab offers lengths from 5 minutes to 24
+hours (a full day in one file), and any number of downloads run side
+by side. The cloud copy keeps its limit: its downloads together may
+ask for at most recordings_limit_minutes of video (360, six hours)
+within recordings_limit_window_minutes (15), and the tab offers its
+lengths up to that. What was downloaded from the cloud copy is
+remembered in memory only; a backend restart starts the count again,
+and a download that breaks off still counts. Accepted with it: a day
+of cam4 is about 22 GB, the disk stays awake for as long as a download
+runs, and several downloads at once share the disk and the line.
+
+The admin password for long downloads. A download longer than
+recordings_password_over_minutes (60), from either copy, asks for the
+admin password. The browser fetches the file by itself and cannot send
+the password with it, so the page first asks for a ticket
+(POST /api/cameras/recordings/ticket, behind the admin guard) and
+hands the ticket in with the download. A ticket is good once, for the
+stretch it was given for, for one minute. The three figures are
+settings in the CCTV tab.
+
+The calendar. With the disk copy chosen the tab shows a month per
+camera with the days the disk holds marked; picking a day chooses it.
+The list is the one the last batch noted (ArchiveService.known_days,
+kept in /dev/shm/home-automation/archive/disk_days.json beside the
+waiting clips), so showing it never wakes the disk. It is as old as
+the last batch, survives a backend restart, and is empty after a Pi
+restart until the first batch.
 
 The disk is kept awake while a download reads from it (stay_awake in
 ArchiveService) and is parked a few minutes afterwards as after any
@@ -1151,10 +1228,15 @@ question; the one difference found was that it had been opened with
 VLC through "Open With". So the likely cause is VLC and the download
 mark together, not the file. Not confirmed.
 
-There is no passphrase on these addresses, by the owner's choice.
+Looking and downloads up to an hour need no password, by the owner's
+choice.
 
 GET  /api/cameras/recordings/status    cameras, which sources can be read,
-                                       the limit of each, the running download
+                                       the limit of each, the days on the
+                                       disk, the running downloads
+POST /api/cameras/recordings/ticket    {"source", "camera", "start",
+                                       "minutes"}: a ticket for one long
+                                       download; asks for the admin password
 GET  /api/cameras/recordings/clips?source=&camera=&day=
                                        the clips of a day (the disk copy
                                        wakes the disk)
@@ -1162,7 +1244,8 @@ GET  /api/cameras/recordings/check?source=&camera=&start=&minutes=
                                        what a download would hold and
                                        whether it may start now
 GET  /api/cameras/recordings/download?source=&camera=&start=&minutes=
-                                       the joined file
+                                       the joined file; a long one also
+                                       needs &ticket=
 
 source is disk or cloud; start is like 2026-11-28T14:00.
 
@@ -1278,7 +1361,8 @@ POST /api/public-ip/check   look now; a check made less than a minute
 PUT  /api/public-ip/settings   {"check_seconds": 3600}: how often to
                             look, 10 to 21600
 
-No passphrase, by the owner's choice. tests/check_public_ip.py checks
+Looking needs no password, by the owner's choice; "Check now" and the
+setting ask for the admin password. tests/check_public_ip.py checks
 it on the Mac with pretend services.
 
 Opening the page on a chosen tab, and the Android app
@@ -1315,6 +1399,7 @@ GET  /api/cameras/archive/file
 GET  /api/cameras/recordings/status
 GET  /api/cameras/recordings/clips
 GET  /api/cameras/recordings/check
+POST /api/cameras/recordings/ticket
 GET  /api/cameras/recordings/download
 GET  /api/cameras/live
 POST /api/cameras/live/sync
@@ -1324,8 +1409,10 @@ Changing camera settings is persistent, but recording-pipeline changes take effe
 Room microphones
 
 Small ESP32 modules with a microphone sit inside wall switch boards.
-The Pi keeps the last two hours of every module's sound in RAM, and the
-page will play a module live and offer the stored sound as a download.
+The Pi keeps the last two hours of every module's sound in RAM and
+copies it to the USB disk with every batch of the cameras' disk copy,
+where it is kept as long as the video. The page plays a module live and
+offers the stored sound as a download.
 The module firmware is in firmware/mic_module (see firmware/README.md).
 Everything is on the Microphones tab of the page. Decisions are in
 docs/decisions.md, "Room microphones".
@@ -1340,8 +1427,10 @@ ESP32 module --(calls the Pi, TCP port 3334)--> MicReceiverService
                                                                 |
                                                                 v
                                           /dev/shm/home-automation/mics/<module>/
-                                                                ^
-                                          MicStoreService: age, size, give way
+                                                 ^                    |
+                MicStoreService: age, size, give way                  | MicDiskCopy, inside a batch
+                                                                      v of the cameras' disk copy
+                                          <USB disk>/mics/<module>/YYYY/MM/DD/HH/
 
 The module calls the Pi; the Pi never calls a module. So a module needs
 no fixed address and no router binding, and a new one appears in the
@@ -1376,7 +1465,10 @@ listening or downloading.
 
 Cleaning up (MicStoreService), in this order:
 
-1. age: a file whose sound ended more than keep_minutes ago is deleted;
+1. age: a file whose sound ended more than keep_minutes ago is deleted.
+   While the sound also goes to the USB disk, a file that has not
+   reached the disk yet is left for the next batch; rules 2 and 3 still
+   delete it;
 2. size: over ram_limit_mb, the oldest minute goes first, whichever
    module it is from, so every module keeps the same length of history;
 3. giving way: every 5 seconds the free space of the RAM disk is
@@ -1387,20 +1479,48 @@ Cleaning up (MicStoreService), in this order:
 
 A file being written is never deleted.
 
-Nothing is written to the system drive or the USB disk and nothing is
-uploaded. A power cut, a Pi restart or a backend restart loses the
-sound of that time (a backend restart about a minute; the files already
-in RAM stay). Sizes: about 12 MB an hour per module, so two hours of
-four modules are about 100 MB against the default limit of 120 MB.
+Nothing is written to the system drive and nothing is uploaded. A power
+cut, a Pi restart or a backend restart loses the sound of that time (a
+backend restart about a minute; the files already in RAM stay; a power
+cut or Pi restart also the minutes that had not reached the USB disk).
+Sizes: about 12 MB an hour per module, so two hours of four modules are
+about 100 MB against the default limit of 120 MB.
+
+On the USB disk (MicDiskCopy). When the cameras' disk copy runs a batch
+(ArchiveService, also "Run a batch now" and the batch of a planned
+shutdown), it lets MicDiskCopy copy every finished minute that is not
+on the disk yet to
+
+<archive_directory>/mics/<module>/YYYY/MM/DD/HH/<same name>.opus
+
+after the camera clips, with the time of the file's last write kept.
+MicDiskCopy has no thread and no timer: a batch is never started for
+the sound, so with no camera clip waiting the disk sleeps on. What was
+copied is remembered in memory; after a backend restart the batch
+finds the files on the disk and does not copy them again. The file in
+RAM stays and is deleted by the rules above. When the disk has less
+than archive_min_free_gb free, the oldest day is deleted for the
+cameras and the microphones together, so the sound is kept as long as
+the video. About 290 MB a day per module. The sound of a module taken
+off the list stays on the disk until its days are deleted. The copy
+does nothing while the cameras' disk copy is switched off. The sound on
+the disk is not protected: anyone who takes the disk can play it.
+
+Which days the disk holds per module is noted at every batch and kept
+in RAM (/dev/shm/home-automation/mics/disk_days.json), so the page can
+list them without waking the disk. The cameras' own status, calendar
+and activity log, which anyone can read, say nothing about the sound.
 
 Settings are in runtime/mics.json: enabled, keep_minutes (120),
-ram_limit_mb (120), opus_bitrate_kbps (32) and the module list (id,
-room name, enabled, first seen).
+ram_limit_mb (120), opus_bitrate_kbps (32), disk_copy_enabled (true)
+and the module list (id, room name, enabled, first seen).
 
 Passphrase. Every /api/mics address is behind a passphrase of its own
-(PassphraseService, the same code as the automation one, with its own
+(PassphraseService, the same code as the admin password, with its own
 file runtime/mic_passphrase.json and its own header X-Mics-Passphrase).
-The first visit sets it; forgotten means deleting that file on the Pi.
+The first visit sets it; "Change the passphrase of this tab" at the
+foot of the tab changes it; forgotten means deleting that file on the
+Pi. The admin password opens nothing here.
 
 The microphones must never disturb the cameras: if this part cannot
 start, the backend starts without it and its addresses answer 503; a
@@ -1425,14 +1545,26 @@ by ear). Opus is the stored sound itself, joined and not converted. A
 hole in the stored sound is left out, so the file is then shorter than
 the time asked for. One download at a time; it runs at low priority.
 
+A download reads RAM and never touches the disk, unless source=disk is
+given: then the disk is woken, the files of that time are read from
+mics/<module>/ together with the newest minutes that are still only in
+RAM, the disk is kept awake while the file is made and parked a few
+minutes later. One download from the disk holds 24 hours at most. GET
+/api/mics/modules/{id}/disk?day=YYYY-MM-DD wakes the disk too and
+answers with the stretches of sound it holds of that day, from the
+files' names and times (exact to about a second).
+
 What is stored. The status carries, per module, the unbroken stretches
 of sound (start and end), read from the files themselves, so the page
 shows what can be downloaded and where the holes are.
 
 The Microphones tab (MicPanel.jsx) asks for the passphrase, then shows
 one card per module: connected or not, Wi-Fi signal, microphone level,
-firmware, running time, sound lost on the way, what is stored; the room
-name, the on/off switch, Remove, Listen live and Download. Below are
+firmware, running time, sound lost on the way, what is stored in RAM
+and which days are on the USB disk; the room name, the on/off switch,
+Remove, Listen live and Download. Download offers "From RAM" (the last
+hours, with the stretches listed) and "From the USB disk" (a day, a
+start and an end time; "Show what the disk holds that day"). Below are
 the settings. Clock times are shown and typed in Asia/Kolkata.
 
 tests/check_mics.py checks all of this on the Mac with stand-in modules
@@ -1441,18 +1573,79 @@ pointed at the Pi:
 
 uv run python tests/fake_mic_module.py --host 192.168.1.31
 
+Who uses the page
+
+Inside the Microphones tab, behind its passphrase, the owner sees which
+devices have the page open, on which tab, and what they pressed. There
+is no login, so a visitor is a device, not a person.
+
+every call to /api/... --> VisitorMiddleware (in front of the backend, changes nothing)
+                               |  address, browser, X-Page-Id, X-Page-Tab, X-Page-Shown,
+                               |  method, address called, answer code
+                               v
+                           VisitorService (memory; no thread, no timer)
+                               |-- devices: first seen, last seen, tab, at home or outside
+                               |-- history: came, went to a tab, pressed (done / refused), left
+                               v
+                           /dev/shm/home-automation/visitors.json   (RAM disk only)
+                           runtime/visitor_names.json               (names given by the owner)
+
+The page adds three headers to each of its calls (pageCalls.js, put in
+place once in main.jsx): X-Page-Id is a name the page made up for its
+browser the first time and keeps in that browser's localStorage;
+X-Page-Tab is the open tab; X-Page-Shown is 1 while the page is on
+screen. The made-up name is no secret and opens nothing. A call
+without it (a download the browser fetches by itself) is counted to
+the device that just called from the same address with the same
+browser; any other caller is listed by address and browser ("program:
+python-httpx"). Calls made on the Pi itself are listed as "the Pi
+itself (scripts)". A visitor through Tailscale Funnel is marked "from
+outside", told apart as the admin guard does.
+
+There is no address for "I am here": the banner asks for the Pi's
+readings every 3 seconds while the page is on screen, and that is the
+sign. A call within 20 seconds means on the page now; silent for 150
+seconds means left, noticed at anybody's next call or when the list is
+looked at. A page in the background is shown as such.
+
+A line of the history is written when a device comes, goes to another
+tab, leaves, and for every call that changes something (POST, PUT,
+DELETE), in words where VisitorService knows them ("Relay ON: Pump
+control: done", "Stop recording: refused: wrong or no password") and
+with the bare address otherwise. A wrong admin password, a wrong
+passphrase on the Microphones tab, listening live and downloads get a
+line too. Looking at a status gets none.
+
+For a device at home the hardware address is read from the Pi's own
+table of neighbours (/proc/net/arp). A name the owner gives is kept
+for the browser and for that hardware address, so another browser on
+the same phone carries it at home. The router gives no names (see
+docs/decisions.md).
+
+Kept: 4 days and 5000 lines at most, on the RAM disk, written at most
+every 30 seconds and at shutdown; a backend restart keeps it, a Pi
+restart loses it. The names stay. If the part cannot start the backend
+runs without it.
+
+tests/check_visitors.py checks it on the Mac with a pretend clock.
+
+GET    /api/mics/visitors          devices, who is on the page now, the newest lines (limit=)
+PUT    /api/mics/visitors/{key}    {"name": "..."}; an empty name takes it away
+
 Microphone API
 
 GET    /api/mics/passphrase           open: whether a passphrase is set
 POST   /api/mics/passphrase           set it the first time
 POST   /api/mics/passphrase/check
+POST   /api/mics/passphrase/change    {"current": "...", "new": "..."}
 GET    /api/mics/status               modules, health, what is stored
 GET    /api/mics/settings
-PUT    /api/mics/settings             enabled, keep_minutes, ram_limit_mb, opus_bitrate_kbps
+PUT    /api/mics/settings             enabled, keep_minutes, ram_limit_mb, opus_bitrate_kbps, disk_copy_enabled
 PUT    /api/mics/modules/{id}         room name, on or off
 DELETE /api/mics/modules/{id}         forget a module and delete its sound
 GET    /api/mics/modules/{id}/live    the sound as it arrives, without end
-GET    /api/mics/modules/{id}/download  a stretch of stored sound as one file
+GET    /api/mics/modules/{id}/disk    what the USB disk holds of one day (wakes the disk)
+GET    /api/mics/modules/{id}/download  a stretch of stored sound as one file (source=ram or disk)
 
 Frontend
 
@@ -1536,6 +1729,13 @@ GET  /api/public-ip
 POST /api/public-ip/check
 PUT  /api/public-ip/settings
 
+Admin password
+
+GET  /api/admin/passphrase
+POST /api/admin/passphrase
+POST /api/admin/passphrase/check
+POST /api/admin/passphrase/change
+
 Health
 
 GET /health
@@ -1587,6 +1787,7 @@ GET  /api/cameras/archive/file
 GET  /api/cameras/recordings/status
 GET  /api/cameras/recordings/clips
 GET  /api/cameras/recordings/check
+POST /api/cameras/recordings/ticket
 GET  /api/cameras/recordings/download
 GET  /api/cameras/live
 POST /api/cameras/live/sync
@@ -1596,13 +1797,17 @@ Room microphones
 GET    /api/mics/passphrase
 POST   /api/mics/passphrase
 POST   /api/mics/passphrase/check
+POST   /api/mics/passphrase/change
 GET    /api/mics/status
 GET    /api/mics/settings
 PUT    /api/mics/settings
 PUT    /api/mics/modules/{id}
 DELETE /api/mics/modules/{id}
 GET    /api/mics/modules/{id}/live
+GET    /api/mics/modules/{id}/disk
 GET    /api/mics/modules/{id}/download
+GET    /api/mics/visitors
+PUT    /api/mics/visitors/{key}
 
 Raspberry Pi process management
 
@@ -1807,8 +2012,11 @@ Age, size and give-way rules for the stored sound
 Microphone settings and module list
     -> MicSettingsService / runtime/mics.json
 
-Passphrases (automation scripts, microphones)
-    -> PassphraseService
+Admin password and microphone passphrase
+    -> PassphraseService, api/guards.py
+
+Who uses the page, and what they pressed
+    -> VisitorMiddleware / VisitorService
 
 Frontend controls and tab navigation
     -> frontend/src

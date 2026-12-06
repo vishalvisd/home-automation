@@ -15,13 +15,18 @@ export default defineConfig(({ mode }) => {
     ],
     server: {
       proxy: {
+        // xfwd marks the request as passed on, as Tailscale does. So a
+        // backend on this Mac asks the preview for the admin password
+        // like any visitor, instead of taking it for "the Pi itself".
         "/api": {
           target: backendTarget,
           changeOrigin: true,
+          xfwd: true,
         },
         "/health": {
           target: backendTarget,
           changeOrigin: true,
+          xfwd: true,
         },
       },
     },

@@ -50,11 +50,13 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - There is no automated test suite yet, by decision. When a change needs
   a check script (a simulated disk, relay or camera), keep it in `tests/`
   and commit it with the change.
-- There is no login, by decision. Since 25 Nov 2026 the owner also wants
-  the page reachable from the internet, through Tailscale Funnel on the
-  Pi only (see "Remote access" below). Do not add a login, and do not
-  expose anything more than that section lists, without the owner
-  asking.
+- There is no login, by decision: looking at the page is open. Since
+  6 Dec 2026 every button that changes something asks for the admin
+  password (see "Admin password" below). Since 25 Nov 2026 the owner
+  also wants the page reachable from the internet, through Tailscale
+  Funnel on the Pi only (see "Remote access" below). Do not add a
+  login, and do not expose anything more than that section lists,
+  without the owner asking.
 - Never ask for or repeat a camera password or Backblaze key in chat.
 
 ## Workflow
@@ -140,7 +142,8 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   (`hdparm -y`) between batches. Never leave it spinning; never write
   the archive to the boot pen drive.
 - No day limit. When free space falls under `archive_min_free_gb` the
-  oldest day is deleted in one go.
+  oldest day is deleted in one go, with the room microphones' sound of
+  that day (see "Room microphone rules").
 - No size limit may drop a waiting clip. A clip is dropped only when the
   RAM disk is nearly full (`archive_buffer_reserve_mb`), oldest clip of
   all cameras first. `archive_buffer_limit_mb` only starts a batch early.
@@ -151,24 +154,35 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 
 - The Recordings tab downloads a stretch of one camera as one file,
   from the disk copy or the cloud copy (`ClipDownloadService`,
-  addresses under `/api/cameras/recordings`). It is for short
-  stretches; the Mac downloader stays for anything longer.
+  addresses under `/api/cameras/recordings`). The Mac downloader
+  stays for time-lapse.
 - The join is `clip_join.py`: it merges the clips' MP4 indexes and
   sends the pictures and sound as stored. No ffmpeg, nothing
   converted, nothing written on the Pi. Do not replace it with an
   ffmpeg join or a join in the browser without the owner asking; both
   were weighed on 29 Nov 2026.
-- The limit is the owner's: `recordings_limit_minutes` of video within
-  `recordings_limit_window_minutes`, counted separately for the disk
-  copy and for the cloud copy, one download at a time. It lives in
-  memory only.
+- The limits are the owner's (6 Dec 2026). The disk copy has none:
+  any stretch up to a full day in one file, any number of downloads
+  side by side. The cloud copy keeps `recordings_limit_minutes` of
+  video within `recordings_limit_window_minutes`, counted in memory
+  only. Do not bring a limit or a cap back for the disk copy.
+- A download longer than `recordings_password_over_minutes` (60), from
+  either copy, asks for the admin password. The browser fetches the
+  file by itself, so the page first gets a ticket from
+  `POST /api/cameras/recordings/ticket` (behind the admin guard) and
+  hands it in with the download: good once, for that stretch, for a
+  minute. Never put the password itself in an address.
+- The calendar in the tab shows, per camera, the days the disk copy
+  holds. It comes from the list the last batch noted
+  (`ArchiveService.known_days`, kept in RAM beside the waiting clips),
+  so it never wakes the disk and is as old as the last batch.
 - A download from the disk copy keeps the disk awake only while it
   runs (`ArchiveService.stay_awake`). Never leave the disk spinning
   for the tab's sake.
 - The cloud copy is read through the Pi from every Backblaze account
   (`CloudClipSource`), and is passed on without being stored.
-- No passphrase on these addresses, by the owner's choice (29 Nov
-  2026). Do not add one, and do not lecture him about it.
+- Looking, and downloads up to that length, need no password, by the
+  owner's choice (29 Nov 2026). Do not lecture him about it.
 - `tests/check_recordings.py` checks all of it on the Mac with made-up
   clips, a pretend disk and a pretend Backblaze; it needs ffmpeg.
 
@@ -200,7 +214,9 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   other triggers besides the tab's "Check now" button.
 - It must never stop the backend: if it cannot start, the backend
   runs without it.
-- No passphrase, by the owner's choice (29 Nov 2026).
+- Looking needs no password, by the owner's choice (29 Nov 2026).
+  "Check now" and the setting ask for the admin password, like every
+  button.
 - `tests/check_public_ip.py` checks it on the Mac with pretend
   services.
 
@@ -248,19 +264,45 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   port 8000) and `/api/ws` (go2rtc's video connection). Never publish
   the rest of go2rtc's port 1984: its own page hands out the stream
   addresses with the camera logins.
-- The automation scripts are behind a passphrase, checked by the
-  backend on every `/api/automations` address
-  (`AutomationPassphraseService`, hash in
-  `runtime/automation_passphrase.json`, check script
-  `tests/check_automation_passphrase.py`). Set on the first visit;
-  forgotten means deleting that file on the Pi. Keep every new
-  automation address behind the same guard.
-- No login on the rest of the page for now, by the owner's choice; he
-  plans one later. Do not lecture him about it. His own limit is that
-  nobody may reach the Mac or other devices on the home network.
+- The automation scripts are behind the admin password on every
+  `/api/automations` address, the ones that only show a script
+  included (see "Admin password" below).
+- Looking at the rest of the page is open, by the owner's choice. Do
+  not lecture him about it. His own limit is that nobody may reach the
+  Mac or other devices on the home network.
 - The Funnel address is `visd-ha.tail64b203.ts.net`. It is the Android
   app's default away address.
 - Only the owner can test from outside, on mobile data.
+
+## Admin password that is deliberate
+
+- Two passwords only, by the owner's design (6 Dec 2026): the admin
+  one, and the one of the "Over" tab, which stays separate. Do not add
+  a third.
+- Looking is open. Every address that changes something asks for the
+  admin password: `dependencies=[AdminRequired]` from
+  `api/guards.py` on every POST, PUT and DELETE outside `/api/mics`,
+  and on every `/api/automations` address. Put the same guard on every
+  new address that changes something;
+  `tests/check_admin_password.py` reads the backend's own list of
+  addresses and fails if one is left open.
+- The page asks at every such click, unless "admin mode" was switched
+  on with the password at the top of the page (`AdminGate.jsx`,
+  `adminApi.js`; every changing call goes through `adminFetch`). Admin
+  mode lives in the page's memory only. Never store the password on
+  the device (no localStorage, sessionStorage or cookie): the owner
+  wants it forgotten when the browser or the app is closed.
+- A request made on the Pi itself, to `127.0.0.1`, passes without a
+  password: the automation scripts switch relays that way. Tailscale
+  Funnel also reaches the backend from the Pi's own address, and is
+  told apart by the `X-Forwarded-Host` header Tailscale adds
+  (`from_the_pi_itself` in `api/guards.py`). Do not loosen that check.
+- Only a salted hash is kept, in `runtime/admin_passphrase.json`
+  (`PassphraseService`). The first visit sets it; both passwords can be
+  changed in the page by giving the present one; forgotten means
+  deleting the file on the Pi.
+- The scheduled watering and the nightly router restart run inside the
+  backend and are not affected.
 
 ## Room microphone rules that are deliberate
 
@@ -268,14 +310,33 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   their sound without end (`MicReceiverService`, frames in
   `mic_protocol.py`). The Pi never calls a module: no module has a
   fixed address or a router binding, and none may be given one.
-- The sound is kept in RAM only (`/dev/shm/home-automation/mics`), the
+- The sound is recorded to RAM (`/dev/shm/home-automation/mics`), the
   last `keep_minutes` per module, as one Opus file a minute written by
   one ffmpeg per module (`MicRecorder`). Never write it to the system
-  drive or the USB disk, and never upload it.
+  drive, and never upload it.
+- Since 6 Dec 2026 the finished minutes are also copied to the USB
+  disk, under `mics/<module>/YYYY/MM/DD/HH/` (`MicDiskCopy`, switch
+  `disk_copy_enabled` in the tab). The copy only rides along with a
+  batch the cameras' disk copy runs anyway, "Run a batch now" and the
+  shutdown batch included. Never wake the disk for the sound alone: no
+  thread, no timer, no early batch for it.
+- On the disk the sound lives as long as the video: the oldest day is
+  deleted for the cameras and the microphones together
+  (`ArchiveService._free_space`). Do not give the sound a day or size
+  limit of its own. The disk copy of a module taken off the list is
+  not deleted; never delete on the disk by the module list.
+- The sound on the disk is not protected: anyone who takes the disk
+  can play it. The owner accepts this (6 Dec 2026).
 - `MicStoreService` deletes by age, then by `ram_limit_mb` (oldest
   minute of all modules first), and gives way when the RAM disk runs
   short, before the disk copy would drop a camera clip. The camera
-  clips come first.
+  clips come first. A minute that has not reached the disk yet is not
+  deleted for its age; the other two rules still delete it, so a disk
+  that stays away cannot fill the RAM.
+- What anyone can read about the disk copy (`ArchiveService.status`,
+  `known_days`, the `/api/cameras/archive` addresses, the activity
+  log) must not mention the sound. What the disk holds of it is told
+  only behind the microphone passphrase.
 - The stored sound is as the module sent it. Loudness is applied when
   listening or downloading, never before storing.
 - Every `/api/mics` address is behind the microphone passphrase
@@ -293,6 +354,11 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   by the page (`micLivePlayer.js`); the download is made by ffmpeg from
   the stored files (`mic_download.py`). Sound cannot be heard from
   here: ask the owner to listen.
+- A download reads RAM unless the page asks for the disk
+  (`source=disk`); only that, and "Show what the disk holds that day",
+  wake the disk, and it is parked again a few minutes later
+  (`ArchiveService.disk_root`, `stay_awake`). One download from the
+  disk holds a day at most.
 - `tests/check_mics.py` checks all of it on the Mac with stand-in
   modules (`tests/fake_mic_module.py`); it needs ffmpeg. The firmware,
   the stand-in and the receiver speak the same protocol: change them
@@ -309,6 +375,38 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   `firmware/mic_module/secrets.h`, which git ignores. Never print them,
   never ask for them, never commit them. Mask those lines when reading
   the file.
+
+## Visitors list that is deliberate
+
+- Inside the "Over" tab, behind its passphrase, the owner sees who has
+  the page open, on which tab, and what they pressed (6 Dec 2026). No
+  login is added for it: a "visitor" is a device.
+- `VisitorMiddleware` sits in front of the whole backend and tells
+  `VisitorService` about every call to `/api/...`: the address, the
+  browser's own description, and three headers the page adds to each of
+  its calls (`frontend/src/services/pageCalls.js`): `X-Page-Id` (a name
+  the page made up for its browser, kept in that browser's
+  localStorage), `X-Page-Tab`, `X-Page-Shown`. The names say nothing on
+  purpose. The made-up name is no secret and opens nothing; the rule
+  that the admin password is never kept on a device stands.
+- No address was added for "I am here": the banner's call every 3
+  seconds is the sign. Do not add an open address for it.
+- Every call that changes something gets a line of the history, with
+  whether it was done or refused; give a new address its words in
+  `VisitorService._known_action` (without them the line shows the bare
+  address). Looking at a status gets no line.
+- The history lives on the RAM disk only
+  (`/dev/shm/home-automation/visitors.json`, 4 days, 5000 lines at
+  most). Never write it to the system drive. Only the names the owner
+  gives to devices are kept, in `runtime/visitor_names.json`, written
+  when he saves one.
+- No thread and no timer: "left" is noticed at the next call of
+  anybody, or when the list is looked at.
+- It must never fail or slow a call: the middleware swallows its own
+  errors, and without the service the backend answers as before.
+- Both addresses are under `/api/mics/visitors`, behind the microphone
+  passphrase. Nothing outside that tab may show or hint at the list.
+- `tests/check_visitors.py` checks it on the Mac with a pretend clock.
 
 ## Relay rules that are deliberate
 
@@ -348,7 +446,7 @@ src/home_automation/
   api/        FastAPI app, routes, dependency helpers
   config/     pydantic settings models and static hardware config
   services/   long-lived services (relays, watering, cameras, upload,
-              room microphones)
+              room microphones, who uses the page)
 frontend/src/ React UI (tabs: relays, cameras, live view, recordings,
               watering, microphones, automations, public IP)
 scripts/      Pi setup and update scripts, go2rtc install, LAN camera finder

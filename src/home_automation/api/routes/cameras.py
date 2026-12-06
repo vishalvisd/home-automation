@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from home_automation.api.guards import AdminRequired
 from home_automation.api.dependencies import (
     get_archive_service,
     get_camera_preset_service,
@@ -120,7 +121,7 @@ def get_settings(
     return service.get()
 
 
-@router.put("/settings")
+@router.put("/settings", dependencies=[AdminRequired])
 def save_settings(
     settings: CameraSettings,
     service: CameraSettingsDependency,
@@ -145,7 +146,7 @@ def archive_status(
     return archive.status()
 
 
-@router.post("/archive/flush")
+@router.post("/archive/flush", dependencies=[AdminRequired])
 def archive_flush(
     archive: ArchiveDependency,
 ) -> dict:
@@ -226,7 +227,7 @@ def live_view_status(
     return live_view.status()
 
 
-@router.post("/live/sync")
+@router.post("/live/sync", dependencies=[AdminRequired])
 def live_view_sync(
     live_view: LiveViewDependency,
 ) -> dict:
@@ -247,21 +248,21 @@ def recording_status(
     return recorder.status()
 
 
-@router.post("/recording/start")
+@router.post("/recording/start", dependencies=[AdminRequired])
 def start_recording(
     recorder: CameraRecorderDependency,
 ) -> dict:
     return recorder.start()
 
 
-@router.post("/recording/stop")
+@router.post("/recording/stop", dependencies=[AdminRequired])
 def stop_recording(
     recorder: CameraRecorderDependency,
 ) -> dict:
     return recorder.stop()
 
 
-@router.post("/recording/stop-for-a-while")
+@router.post("/recording/stop-for-a-while", dependencies=[AdminRequired])
 def stop_recording_for_a_while(
     recorder: CameraRecorderDependency,
 ) -> dict:
@@ -270,7 +271,7 @@ def stop_recording_for_a_while(
     return recorder.stop_for_a_while()
 
 
-@router.post("/uploads/pause")
+@router.post("/uploads/pause", dependencies=[AdminRequired])
 def pause_uploads(
     recorder: CameraRecorderDependency,
     uploads: CameraUploadDependency,
@@ -286,7 +287,7 @@ def pause_uploads(
     return recorder.status()
 
 
-@router.post("/uploads/resume")
+@router.post("/uploads/resume", dependencies=[AdminRequired])
 def resume_uploads(
     recorder: CameraRecorderDependency,
     uploads: CameraUploadDependency,
@@ -320,7 +321,7 @@ def export_backblaze_accounts(
     return service.get().model_dump()
 
 
-@router.put("/backblaze/accounts")
+@router.put("/backblaze/accounts", dependencies=[AdminRequired])
 def save_backblaze_accounts(
     request: BackblazeAccountsRequest,
     service: BackblazeCredentialsDependency,
@@ -335,7 +336,7 @@ def save_backblaze_accounts(
     return service.status()
 
 
-@router.post("/backblaze/accounts/test")
+@router.post("/backblaze/accounts/test", dependencies=[AdminRequired])
 def test_backblaze_account(
     request: BackblazeAccountRequest,
     service: BackblazeCredentialsDependency,

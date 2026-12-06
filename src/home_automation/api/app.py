@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from home_automation.api.routes import (
+    admin,
     automations,
     cameras,
     health,
@@ -14,10 +15,12 @@ from home_automation.api.routes import (
     recordings,
     relays,
     system,
+    visitors,
     watering,
 )
+from home_automation.api.visitor_middleware import VisitorMiddleware
 from home_automation.config.application import (
-    AUTOMATION_PASSPHRASE_FILE,
+    ADMIN_PASSPHRASE_FILE,
     AUTOMATION_RUNTIME_DIRECTORY,
     AUTOMATION_TEMPLATE_DIRECTORY,
     CAMERA_PRESET_STATE_FILE,
@@ -33,22 +36,24 @@ from home_automation.config.application import (
     MIC_PASSPHRASE_FILE,
     MIC_SETTINGS_FILE,
     MIC_STORAGE_DIRECTORY,
+    OLD_AUTOMATION_PASSPHRASE_FILE,
     PUBLIC_IP_SETTINGS_FILE,
     PUBLIC_IP_STATE_FILE,
+    VISITOR_NAMES_FILE,
+    VISITOR_STATE_FILE,
     WATERING_SCHEDULE_STATE_FILE,
     WATERING_SETTINGS_FILE,
     BACKBLAZE_CREDENTIALS_FILE,
 )
 from home_automation.config.logging import configure_logging
+from home_automation.config.relays import RELAYS_BY_KEY
 from home_automation.services.archive_service import ArchiveService
+from home_automation.services.visitor_service import VisitorService
 from home_automation.services.clip_download_service import (
     ClipDownloadService,
 )
 from home_automation.services.cloud_clip_source import CloudClipSource
 from home_automation.services.disk_activity_log import DiskActivityLog
-from home_automation.services.automation_passphrase_service import (
-    AutomationPassphraseService,
-)
 from home_automation.services.automation_script_service import (
     AutomationScriptService,
 )
@@ -62,6 +67,7 @@ from home_automation.services.camera_settings_service import (
     CameraSettingsService,
 )
 from home_automation.services.live_view_service import LiveViewService
+from home_automation.services.mic_disk_copy import MicDiskCopy
 from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
@@ -130,8 +136,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         AUTOMATION_RUNTIME_DIRECTORY,
     )
 
-    automation_passphrase_service = AutomationPassphraseService(
-        AUTOMATION_PASSPHRASE_FILE
+    _keep_old_automation_passphrase()
+
+    admin_passphrase_service = PassphraseService(
+        ADMIN_PASSPHRASE_FILE,
+        label="Admin",
     )
 
     camera_settings_service = CameraSettingsService(
@@ -222,7 +231,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.watering_service = watering_service
     app.state.watering_scheduler_service = watering_scheduler_service
     app.state.automation_script_service = automation_script_service
-    app.state.automation_passphrase_service = automation_passphrase_service
+    app.state.admin_passphrase_service = admin_passphrase_service
     app.state.camera_settings_service = camera_settings_service
     app.state.camera_recorder_service = camera_recorder_service
     app.state.camera_upload_service = camera_upload_service
@@ -238,9 +247,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mic_receiver_service, mic_store_service = _start_microphones(
         app,
         camera_settings_service,
+        archive_service,
     )
 
     public_ip_service = _start_public_ip(app)
+    visitor_service = _start_visitors(app)
 
     watering_scheduler_service.start()
     camera_preset_service.start()
@@ -255,6 +266,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
 
     finally:
+        if visitor_service is not None:
+            # So an update of the backend keeps the history (RAM disk).
+            visitor_service.save()
+
         if public_ip_service is not None:
             public_ip_service.stop()
 
@@ -273,6 +288,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def _start_microphones(
     app: FastAPI,
     camera_settings_service: CameraSettingsService,
+    archive_service: ArchiveService,
 ) -> tuple[MicReceiverService | None, MicStoreService | None]:
     """
     Start the room microphone part. If it cannot start, the rest of the
@@ -284,6 +300,7 @@ def _start_microphones(
     app.state.mic_passphrase_service = None
     app.state.mic_receiver_service = None
     app.state.mic_store_service = None
+    app.state.mic_disk_copy = None
 
     try:
         mic_settings_service = MicSettingsService(MIC_SETTINGS_FILE)
@@ -299,6 +316,15 @@ def _start_microphones(
             MIC_LISTEN_PORT,
         )
 
+        # The sound also goes to the USB disk, in the batches the disk
+        # copy of the cameras runs anyway.
+        mic_disk_copy = MicDiskCopy(
+            mic_settings_service,
+            MIC_STORAGE_DIRECTORY,
+            mic_receiver_service.files_in_use,
+            lambda: camera_settings_service.get().archive_enabled,
+        )
+
         mic_store_service = MicStoreService(
             mic_settings_service,
             MIC_STORAGE_DIRECTORY,
@@ -306,6 +332,9 @@ def _start_microphones(
             # The sound gives way a little before the disk copy would
             # drop a camera clip.
             lambda: camera_settings_service.get().archive_buffer_reserve_mb,
+            # Sound that has not reached the disk is not deleted for
+            # its age.
+            waits_for_disk=mic_disk_copy.waiting,
         )
 
         mic_receiver_service.start()
@@ -321,6 +350,10 @@ def _start_microphones(
     app.state.mic_passphrase_service = mic_passphrase_service
     app.state.mic_receiver_service = mic_receiver_service
     app.state.mic_store_service = mic_store_service
+    app.state.mic_disk_copy = mic_disk_copy
+
+    # Only now, so a microphone part that did not start is never asked.
+    archive_service.set_sound_copy(mic_disk_copy)
 
     return mic_receiver_service, mic_store_service
 
@@ -350,6 +383,34 @@ def _start_public_ip(app: FastAPI) -> PublicIpService | None:
     return service
 
 
+def _start_visitors(app: FastAPI) -> VisitorService | None:
+    """
+    The list of who uses the page, shown inside the "Over" tab. It has
+    no thread; if it cannot be made, the backend runs without it.
+    """
+
+    app.state.visitor_service = None
+
+    try:
+        service = VisitorService(
+            VISITOR_STATE_FILE,
+            VISITOR_NAMES_FILE,
+            relay_names={
+                key: relay.name for key, relay in RELAYS_BY_KEY.items()
+            },
+        )
+    except Exception:
+        LOGGER.exception(
+            "The visitor list could not be started; the rest of the "
+            "backend runs without it"
+        )
+        return None
+
+    app.state.visitor_service = service
+
+    return service
+
+
 def _stop_microphones(
     mic_receiver_service: MicReceiverService | None,
     mic_store_service: MicStoreService | None,
@@ -364,6 +425,28 @@ def _stop_microphones(
             mic_store_service.stop()
     except Exception:
         LOGGER.exception("Error while stopping the microphones")
+
+
+def _keep_old_automation_passphrase() -> None:
+    """
+    The admin password was the passphrase of the automation scripts
+    until 6 Dec 2026, in a file of another name. Rename it once, so
+    the owner's password carries on.
+    """
+
+    try:
+        if (
+            OLD_AUTOMATION_PASSPHRASE_FILE.exists()
+            and not ADMIN_PASSPHRASE_FILE.exists()
+        ):
+            OLD_AUTOMATION_PASSPHRASE_FILE.replace(ADMIN_PASSPHRASE_FILE)
+            LOGGER.info(
+                "The automation passphrase is now the admin password "
+                "(file renamed to %s)",
+                ADMIN_PASSPHRASE_FILE.name,
+            )
+    except OSError:
+        LOGGER.exception("Could not rename the old passphrase file")
 
 
 def _legacy_bucket_name(settings_file) -> str:
@@ -386,6 +469,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     application.include_router(health.router)
+    application.include_router(admin.router)
     application.include_router(relays.router)
     application.include_router(watering.router)
     application.include_router(automations.router)
@@ -394,6 +478,9 @@ def create_app() -> FastAPI:
     application.include_router(system.router)
     application.include_router(public_ip.router)
     application.include_router(mics.router)
+    application.include_router(visitors.router)
+    # Notes who calls the Pi and what they press (VisitorService).
+    application.add_middleware(VisitorMiddleware)
     # Mount the compiled React application last so API routes and
     # FastAPI documentation routes continue to take precedence.
     if FRONTEND_DIST_DIRECTORY.is_dir():

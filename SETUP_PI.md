@@ -142,18 +142,25 @@ Keep a private copy of `runtime/cameras.json`,
 `runtime/backblaze_credentials.json` and `runtime/watering.json` somewhere
 safe to make that quick.
 
-### Passphrase for the automation scripts
+### Admin password
 
-The Automations tab asks for a passphrase. It is set on the first visit
-to that tab; only a salted hash is stored, in
-`runtime/automation_passphrase.json`. On a new drive the tab simply asks
-for a new one.
+Every button of the page that changes something (relays, recording,
+settings, the Automations tab) asks for the admin password. It is set
+on the first visit to the page; only a salted hash is stored, in
+`runtime/admin_passphrase.json`. On a new drive the page simply asks
+for a new one. It can be changed in the page ("Change admin password"
+at the top) by giving the present one.
 
-If the passphrase is forgotten, delete the file on the Pi and open the
-tab again. No restart is needed:
+Until 6 Dec 2026 the same password guarded only the Automations tab
+and its file was `runtime/automation_passphrase.json`. The backend
+renames that file by itself at its first start after the update, so
+the password carries on.
+
+If the password is forgotten, delete the file on the Pi and load the
+page again. No restart is needed:
 
 ```bash
-rm ~/workspace/home-automation/runtime/automation_passphrase.json
+rm ~/workspace/home-automation/runtime/admin_passphrase.json
 ```
 
 ### Room microphones
@@ -166,6 +173,17 @@ on port 3334 (home network only).
 limits. On a new drive it starts empty: every module that is powered
 calls the Pi and is added by itself within seconds; only the room names
 have to be typed again in the page.
+
+The sound is also copied to the USB disk, into `/mnt/cctv/mics`, by the
+batches of the cameras' disk copy. Nothing has to be set up for it
+beyond `scripts/install_archive.sh`: the folder is made by the first
+batch. A new system drive finds the sound already on the disk again
+after its first batch.
+
+The same part of the page lists who uses the page. Nothing to install.
+`runtime/visitor_names.json` holds the names given to devices there; on
+a new drive they have to be typed again as the devices show up. The
+list itself is in RAM and starts empty after every Pi restart.
 
 The Microphones part of the page asks for a passphrase of its own, set
 on the first visit; only a salted hash is stored, in

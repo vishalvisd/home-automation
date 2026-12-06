@@ -31,9 +31,10 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 
-from home_automation.api.routes import health, public_ip
+from home_automation.api.routes import admin, health, public_ip
 from home_automation.services import public_ip_service
 from home_automation.services.clip_naming import LOCAL_TIME_ZONE
+from home_automation.services.passphrase_service import PassphraseService
 from home_automation.services.public_ip_service import (
     IPV4_SERVICES,
     IPV6_SERVICES,
@@ -249,6 +250,11 @@ def run_checks() -> None:
         # --- the addresses ---------------------------------------------------
         app = FastAPI()
         app.state.public_ip_service = service
+        # "Check now" and the setting ask for the admin password; the
+        # calls below come from this machine itself and pass without.
+        app.state.admin_passphrase_service = PassphraseService(
+            folder / "admin_passphrase.json", label="Admin"
+        )
         app.include_router(public_ip.router)
         server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=API_PORT, log_level="error")
@@ -335,7 +341,11 @@ def serve(port: int) -> None:
 
     app = FastAPI()
     app.state.public_ip_service = service
+    app.state.admin_passphrase_service = PassphraseService(
+        folder / "admin_passphrase.json", label="Admin"
+    )
     app.include_router(health.router)
+    app.include_router(admin.router)
     app.include_router(public_ip.router)
 
     print(f"Stand-in backend on http://127.0.0.1:{port}")

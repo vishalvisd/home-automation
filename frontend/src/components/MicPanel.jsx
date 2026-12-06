@@ -9,10 +9,14 @@ import {
   Volume2,
 } from "lucide-react";
 
+import { ChangePasswordDialog } from "./AdminGate";
+import VisitorsPanel from "./VisitorsPanel";
 import {
+  changePassphrase,
   createPassphrase,
   downloadMicSound,
   forgetPassphrase,
+  getMicDiskDay,
   getMicSettings,
   getMicStatus,
   getPassphraseState,
@@ -99,6 +103,39 @@ function epochOfClock(text) {
 }
 
 
+function nowSeconds() {
+  return Date.now() / 1000;
+}
+
+
+// A day ("2026-12-06") and a clock time typed as India time -> seconds
+// since 1970.
+function epochOfDayClock(day, text) {
+  const [year, month, date] = day.split("-").map(Number);
+  const [hours, minutes, seconds = 0] = text.split(":").map(Number);
+
+  if ([year, month, date, hours, minutes].some(Number.isNaN)) {
+    return null;
+  }
+
+  return (
+    Date.UTC(year, month - 1, date, hours, minutes, seconds) / 1000
+    - INDIA_OFFSET_SECONDS
+  );
+}
+
+
+// "2026-12-06" -> "6 Dec 2026"
+function dayLabel(day) {
+  const [year, month, date] = day.split("-").map(Number);
+
+  return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString(
+    "en-GB",
+    { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
+  );
+}
+
+
 function signalWord(dbm) {
   if (dbm === 0) {
     return "not connected";
@@ -124,6 +161,7 @@ export default function MicPanel({ active }) {
   const [typedAgain, setTypedAgain] = useState("");
   const [gateError, setGateError] = useState(null);
   const [gateBusy, setGateBusy] = useState(false);
+  const [changingPassphrase, setChangingPassphrase] = useState(false);
 
   const [status, setStatus] = useState(null);
   const [settings, setSettings] = useState(null);
@@ -145,6 +183,11 @@ export default function MicPanel({ active }) {
   const [toClock, setToClock] = useState("");
   const [format, setFormat] = useState("mp3");
   const [levelDownload, setLevelDownload] = useState(true);
+  // From RAM (the last hours) or from the USB disk (older days).
+  const [downloadSource, setDownloadSource] = useState("ram");
+  const [diskDay, setDiskDay] = useState("");
+  // What the disk holds on the chosen day, once asked for.
+  const [diskLook, setDiskLook] = useState(null);
 
   function stopLive() {
     if (player.current) {
@@ -267,6 +310,7 @@ export default function MicPanel({ active }) {
             keep_minutes: Number(settings.keep_minutes),
             ram_limit_mb: Number(settings.ram_limit_mb),
             opus_bitrate_kbps: Number(settings.opus_bitrate_kbps),
+            disk_copy_enabled: settings.disk_copy_enabled !== false,
           }),
         );
       },
@@ -314,8 +358,10 @@ export default function MicPanel({ active }) {
   function removeModule(module) {
     const sure = window.confirm(
       `Remove ${module.name || module.id} from the list and delete its `
-        + "stored sound? A module that still has power calls again "
-        + "within seconds and is added as a new one.",
+        + "sound stored in RAM? A module that still has power calls "
+        + "again within seconds and is added as a new one. What is on "
+        + "the USB disk stays there until those days are deleted, and "
+        + "can be downloaded only while the module is on the list.",
     );
 
     if (!sure) {
@@ -380,21 +426,62 @@ export default function MicPanel({ active }) {
     setToClock(clock(end));
   }
 
+  function chooseSource(module, source) {
+    const days = module.disk_days || [];
+
+    setDownloadSource(source);
+    setDiskLook(null);
+
+    if (source === "disk") {
+      // The newest day on the disk, its first hour.
+      setDiskDay(days.length > 0 ? days[days.length - 1] : "");
+      setFromClock("00:00:00");
+      setToClock("01:00:00");
+    } else {
+      const now = nowSeconds();
+
+      setRange(now - 300, now);
+    }
+  }
+
   function openDownload(module) {
     if (downloadModule === module.id) {
       setDownloadModule(null);
       return;
     }
 
-    const now = Date.now() / 1000;
-
-    setRange(now - 300, now);
+    // Nothing in RAM (the module is away): what the disk holds.
+    chooseSource(module, module.stored ? "ram" : "disk");
     setDownloadModule(module.id);
   }
 
+  function lookAtDiskDay(module) {
+    act(
+      `look-${module.id}`,
+      async () => {
+        setDiskLook({
+          moduleId: module.id,
+          ...(await getMicDiskDay(module.id, diskDay)),
+        });
+      },
+      null,
+    );
+  }
+
   function download(module) {
-    const start = epochOfClock(fromClock);
-    let end = epochOfClock(toClock);
+    const fromDisk = downloadSource === "disk";
+
+    if (fromDisk && !diskDay) {
+      setError("Choose a day.");
+      return;
+    }
+
+    const start = fromDisk
+      ? epochOfDayClock(diskDay, fromClock)
+      : epochOfClock(fromClock);
+    let end = fromDisk
+      ? epochOfDayClock(diskDay, toClock)
+      : epochOfClock(toClock);
 
     if (start === null || end === null) {
       setError("Give a start and an end time.");
@@ -414,6 +501,7 @@ export default function MicPanel({ active }) {
           end,
           format,
           level: format === "mp3" && levelDownload,
+          source: downloadSource,
         });
 
         const address = URL.createObjectURL(file.blob);
@@ -459,6 +547,8 @@ export default function MicPanel({ active }) {
   }, [gate, active]);
 
   const storage = status?.storage;
+  // The copy of the sound on the USB disk, as the last batch left it.
+  const disk = storage?.disk;
 
   return (
     <section className="mt-8 rounded-3xl border border-coffee/15 bg-ivory p-6 shadow-sm">
@@ -484,6 +574,8 @@ export default function MicPanel({ active }) {
               {" "}{storage ? span(storage.keep_minutes * 60) : "two hours"}{" "}
               of every module in RAM. Listen live, or download a stretch
               of it.
+              {disk?.running
+                && " The sound also goes to the USB disk with every batch of the cameras' disk copy, and is kept there as long as the video."}
             </p>
           )}
         </div>
@@ -545,7 +637,7 @@ export default function MicPanel({ active }) {
 
           <p className="mt-4 text-xs text-slate-500">
             Forgotten? How to set a new one is written in SETUP_PI.md.
-            It is not the automation passphrase.
+            It is not the admin password.
           </p>
         </form>
       )}
@@ -574,6 +666,29 @@ export default function MicPanel({ active }) {
             <span className="rounded-full bg-coffee/10 px-3 py-1 text-slate-700">
               RAM disk free: {storage.ram_free_mb} MB
             </span>
+
+            {disk?.running && (
+              <span className="rounded-full bg-coffee/10 px-3 py-1 text-slate-700">
+                USB disk: {disk.waiting_files} min waiting for the next
+                batch
+                {disk.last_copied_at
+                  && `, last copied at ${clockOfIso(disk.last_copied_at)}`}
+              </span>
+            )}
+
+            {disk?.enabled && !disk.running && (
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-700">
+                USB disk: the cameras' disk copy is off, so the sound
+                stays in RAM only
+              </span>
+            )}
+
+            {disk?.failed_files > 0 && (
+              <span className="rounded-full bg-red-100 px-3 py-1 text-red-700">
+                USB disk: {disk.failed_files} min not copied
+                {disk.last_error && ` (${disk.last_error})`}
+              </span>
+            )}
 
             {storage.deleted_for_ram > 0 && (
               <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-700">
@@ -641,6 +756,14 @@ export default function MicPanel({ active }) {
               const signal = Number(health.wifi_signal || 0);
               const stored = module.stored;
               const stretches = stored ? stored.stretches : [];
+              const diskDays = module.disk_days || [];
+              const fromDisk = downloadSource === "disk";
+              const looked =
+                diskLook
+                && diskLook.moduleId === module.id
+                && diskLook.day === diskDay
+                  ? diskLook
+                  : null;
               const isLive = liveModule === module.id;
               const light = !module.connected
                 ? "bg-red-500"
@@ -740,12 +863,25 @@ export default function MicPanel({ active }) {
                       </>
                     )}
 
-                    <dt className="text-slate-500">Stored</dt>
+                    <dt className="text-slate-500">Stored in RAM</dt>
                     <dd className="text-slate-900">
                       {stored
                         ? `${stored.mb} MB, since ${clockOfIso(stored.oldest_at)}`
                         : "nothing"}
                     </dd>
+
+                    {(disk?.enabled || diskDays.length > 0) && (
+                      <>
+                        <dt className="text-slate-500">On the USB disk</dt>
+                        <dd className="text-slate-900">
+                          {diskDays.length === 0
+                            ? "nothing yet"
+                            : diskDays.length === 1
+                              ? dayLabel(diskDays[0])
+                              : `${diskDays.length} days, ${dayLabel(diskDays[0])} to ${dayLabel(diskDays[diskDays.length - 1])}`}
+                        </dd>
+                      </>
+                    )}
                   </dl>
 
                   <div className="mt-4 flex gap-2">
@@ -795,7 +931,7 @@ export default function MicPanel({ active }) {
                     <button
                       type="button"
                       onClick={() => openDownload(module)}
-                      disabled={!stored}
+                      disabled={!stored && diskDays.length === 0}
                       className="flex items-center gap-2 rounded-xl bg-coffee/10 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50"
                     >
                       <Download size={15} />
@@ -831,8 +967,137 @@ export default function MicPanel({ active }) {
                     </div>
                   )}
 
-                  {downloadModule === module.id && stored && (
+                  {downloadModule === module.id && (
                     <div className="mt-4 rounded-2xl bg-coffee/5 p-4 text-sm">
+                      {(disk?.enabled || diskDays.length > 0) && (
+                        <div className="mb-4 flex flex-wrap gap-2">
+                          {[
+                            ["ram", "From RAM (the last hours)"],
+                            ["disk", "From the USB disk (older)"],
+                          ].map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => chooseSource(module, key)}
+                              aria-pressed={downloadSource === key}
+                              className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                                downloadSource === key
+                                  ? "bg-coffee text-white"
+                                  : "bg-ivory text-slate-700 ring-1 ring-coffee/15"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {fromDisk && diskDays.length === 0 && (
+                        <p className="text-slate-700">
+                          Nothing of this module is on the USB disk yet.
+                          The sound is copied with every batch of the
+                          cameras' disk copy; the days are listed here
+                          after the next one.
+                        </p>
+                      )}
+
+                      {fromDisk && diskDays.length > 0 && (
+                        <>
+                          <p className="font-semibold text-slate-900">
+                            On the USB disk (India time)
+                          </p>
+
+                          <div className="mt-2 flex flex-wrap items-end gap-3">
+                            <label className="block">
+                              <span className="text-slate-600">Day</span>
+                              <select
+                                value={diskDay}
+                                onChange={(event) => {
+                                  setDiskDay(event.target.value);
+                                  setDiskLook(null);
+                                }}
+                                className="mt-1 block rounded-xl border border-coffee/30 bg-ivory px-3 py-2"
+                              >
+                                {[...diskDays].reverse().map((day) => (
+                                  <option key={day} value={day}>
+                                    {dayLabel(day)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <button
+                              type="button"
+                              onClick={() => lookAtDiskDay(module)}
+                              disabled={pending !== null || !diskDay}
+                              className="rounded-xl bg-ivory px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-coffee/15 disabled:opacity-50"
+                            >
+                              {pending === `look-${module.id}`
+                                ? "Waking the disk..."
+                                : "Show what the disk holds that day"}
+                            </button>
+                          </div>
+
+                          {looked && (
+                            <ul className="mt-3 space-y-1 text-slate-700">
+                              {looked.stretches.length === 0 && (
+                                <li>No sound of that day is on the disk.</li>
+                              )}
+
+                              {looked.stretches.length > 12 && (
+                                <li className="text-slate-500">
+                                  {looked.stretches.length - 12} earlier
+                                  stretch(es) not shown
+                                </li>
+                              )}
+
+                              {looked.stretches.slice(-12).map((stretch) => (
+                                <li key={stretch.start}>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRange(stretch.start, stretch.end)
+                                    }
+                                    className="underline decoration-coffee/40"
+                                  >
+                                    {clock(stretch.start)} to{" "}
+                                    {clock(stretch.end)}
+                                  </button>
+                                  {" "}({span(stretch.end - stretch.start)})
+                                </li>
+                              ))}
+
+                              {looked.stretches.length > 0 && (
+                                <li className="text-xs text-slate-500">
+                                  {looked.mb} MB that day.
+                                  {looked.stretches.length > 1
+                                    && " Between two stretches nothing is stored."}
+                                </li>
+                              )}
+                            </ul>
+                          )}
+
+                          <p className="mt-3 text-xs text-slate-500">
+                            The days are as the Pi found them at the last
+                            batch
+                            {disk?.days_read_at
+                              && `, at ${clockOfIso(disk.days_read_at).slice(0, 5)}`}
+                            . Looking at a day or downloading from it
+                            wakes the disk; it rests again a few minutes
+                            later. The newest minutes are in RAM until
+                            the next batch.
+                          </p>
+                        </>
+                      )}
+
+                      {!fromDisk && !stored && (
+                        <p className="text-slate-700">
+                          Nothing of this module is in RAM.
+                        </p>
+                      )}
+
+                      {!fromDisk && stored && (
+                      <>
                       <p className="font-semibold text-slate-900">
                         What is stored (India time)
                       </p>
@@ -869,7 +1134,11 @@ export default function MicPanel({ active }) {
                           asked for.
                         </p>
                       )}
+                      </>
+                      )}
 
+                      {(fromDisk ? diskDays.length > 0 : Boolean(stored)) && (
+                      <>
                       <div className="mt-4 flex flex-wrap items-end gap-3">
                         <label className="block">
                           <span className="text-slate-600">From</span>
@@ -897,6 +1166,31 @@ export default function MicPanel({ active }) {
                           />
                         </label>
 
+                        {fromDisk && (
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              ["Whole day", "00:00:00", "00:00:00"],
+                              ["Morning", "06:00:00", "12:00:00"],
+                              ["Afternoon", "12:00:00", "18:00:00"],
+                              ["Evening", "18:00:00", "00:00:00"],
+                              ["Night", "00:00:00", "06:00:00"],
+                            ].map(([label, from, to]) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() => {
+                                  setFromClock(from);
+                                  setToClock(to);
+                                }}
+                                className="rounded-xl bg-ivory px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-coffee/15"
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {!fromDisk && (
                         <div className="flex flex-wrap gap-2">
                           {QUICK_RANGES.map(([label, minutes]) => (
                             <button
@@ -926,6 +1220,7 @@ export default function MicPanel({ active }) {
                             Everything
                           </button>
                         </div>
+                        )}
                       </div>
 
                       <div className="mt-4 flex flex-wrap items-center gap-4">
@@ -973,15 +1268,22 @@ export default function MicPanel({ active }) {
                       </div>
 
                       <p className="mt-3 text-xs text-slate-500">
-                        Nothing is kept on the Pi beyond the time above.
-                        A download is the only way to keep a recording.
+                        {fromDisk
+                          ? "One download holds a day at most. An hour is about 12 MB as Opus and 22 MB as MP3; a long stretch as MP3 takes the Pi some minutes to make."
+                          : disk?.running
+                            ? "RAM holds the time above. Older sound is on the USB disk, as long as the video of the same day is."
+                            : "Nothing is kept on the Pi beyond the time above. A download is the only way to keep a recording."}
                       </p>
+                      </>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
+
+          <VisitorsPanel active={active} onRefused={lockIfRefused} />
 
           {settings && (
             <div className="mt-6 rounded-2xl border border-coffee/15 p-5">
@@ -1000,6 +1302,27 @@ export default function MicPanel({ active }) {
                 />
                 Receive and store the modules' sound. Off closes the
                 port the modules call, for all of them.
+              </label>
+
+              <label className="mt-3 flex items-start gap-3 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={settings.disk_copy_enabled !== false}
+                  onChange={(event) =>
+                    setSettings({
+                      ...settings,
+                      disk_copy_enabled: event.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  Also keep the sound on the USB disk. It is copied with
+                  every batch of the cameras' disk copy (and with "Run
+                  a batch now"), and kept as long as the video: the
+                  oldest day is deleted for both together. The disk is
+                  never woken for the sound alone.
+                </span>
               </label>
 
               <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -1026,6 +1349,10 @@ export default function MicPanel({ active }) {
               </div>
 
               <p className="mt-3 text-xs text-slate-500">
+                The time above is what RAM keeps. While the sound also
+                goes to the USB disk, a minute that has not reached the
+                disk yet is not deleted for its age; the RAM limit
+                still applies.
                 When the limit is reached the oldest minute goes first,
                 from all modules alike. If the RAM disk has less than{" "}
                 {storage.gives_way_under_mb} MB free, the microphone
@@ -1044,6 +1371,24 @@ export default function MicPanel({ active }) {
                 Save settings
               </button>
             </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setChangingPassphrase(true)}
+            className="mt-6 text-xs text-slate-500 underline hover:text-slate-800"
+          >
+            Change the passphrase of this tab
+          </button>
+
+          {changingPassphrase && (
+            <ChangePasswordDialog
+              title="Change this tab's passphrase"
+              word="passphrase"
+              change={changePassphrase}
+              help="Forgotten? How to set a new one is written in SETUP_PI.md. It is not the admin password."
+              onClose={() => setChangingPassphrase(false)}
+            />
           )}
         </>
       )}

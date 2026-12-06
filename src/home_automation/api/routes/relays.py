@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from home_automation.api.guards import AdminRequired
 from home_automation.api.dependencies import (
     get_relay_manager,
     get_router_restart_service,
@@ -33,7 +34,7 @@ RouterRestartServiceDependency = Annotated[
 ]
 
 
-@router.post("/router_power/restart")
+@router.post("/router_power/restart", dependencies=[AdminRequired])
 def restart_router(
     router_restart_service: RouterRestartServiceDependency,
 ) -> dict:
@@ -61,7 +62,7 @@ def restart_router(
     }
 
 
-@router.post("/{relay_key}/on")
+@router.post("/{relay_key}/on", dependencies=[AdminRequired])
 def turn_relay_on(
     relay_key: str,
     relay_manager: RelayManagerDependency,
@@ -82,7 +83,7 @@ def turn_relay_on(
     }
 
 
-@router.post("/{relay_key}/off")
+@router.post("/{relay_key}/off", dependencies=[AdminRequired])
 def turn_relay_off(
     relay_key: str,
     relay_manager: RelayManagerDependency,

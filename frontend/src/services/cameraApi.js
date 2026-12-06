@@ -1,3 +1,6 @@
+import { adminFetch } from "./adminApi";
+
+
 async function handleResponse(response) {
   if (response.ok) {
     return response.json();
@@ -31,7 +34,7 @@ export async function getCameraSettings() {
 
 
 export async function saveCameraSettings(settings) {
-  const response = await fetch("/api/cameras/settings", {
+  const response = await adminFetch("/api/cameras/settings", {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -62,7 +65,7 @@ export async function getRecordingStatus() {
 
 
 export async function startRecording() {
-  const response = await fetch(
+  const response = await adminFetch(
     "/api/cameras/recording/start",
     {
       method: "POST",
@@ -74,7 +77,7 @@ export async function startRecording() {
 
 
 export async function stopRecording() {
-  const response = await fetch(
+  const response = await adminFetch(
     "/api/cameras/recording/stop",
     {
       method: "POST",
@@ -85,7 +88,7 @@ export async function stopRecording() {
 }
 
 export async function stopRecordingForAWhile() {
-  const response = await fetch(
+  const response = await adminFetch(
     "/api/cameras/recording/stop-for-a-while",
     {
       method: "POST",
@@ -99,7 +102,7 @@ export async function stopRecordingForAWhile() {
 // mode "hold": the cloud clips wait in RAM and upload after the pause.
 // mode "skip": they are deleted, so nothing uploads afterwards.
 export async function pauseUploads(mode) {
-  const response = await fetch(
+  const response = await adminFetch(
     `/api/cameras/uploads/pause?mode=${mode}`,
     {
       method: "POST",
@@ -111,7 +114,7 @@ export async function pauseUploads(mode) {
 
 
 export async function resumeUploads() {
-  const response = await fetch(
+  const response = await adminFetch(
     "/api/cameras/uploads/resume",
     {
       method: "POST",
@@ -132,7 +135,7 @@ export async function getBackblazeAccounts() {
 
 
 export async function saveBackblazeAccounts(accounts) {
-  const response = await fetch(
+  const response = await adminFetch(
     "/api/cameras/backblaze/accounts",
     {
       method: "PUT",
@@ -157,7 +160,7 @@ export async function getBackblazeRotation() {
 
 
 export async function testBackblazeAccount(account) {
-  const response = await fetch(
+  const response = await adminFetch(
     "/api/cameras/backblaze/accounts/test",
     {
       method: "POST",
@@ -179,7 +182,7 @@ export async function getArchiveStatus() {
 
 
 export async function flushArchive() {
-  const response = await fetch("/api/cameras/archive/flush", {
+  const response = await adminFetch("/api/cameras/archive/flush", {
     method: "POST",
   });
 

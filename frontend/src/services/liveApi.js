@@ -1,3 +1,4 @@
+import { adminFetch } from "./adminApi";
 import { buildLiveStreamUrl } from "./liveUrl";
 
 
@@ -26,7 +27,7 @@ export async function getLiveStatus() {
 
 
 export async function syncLiveView() {
-  const response = await fetch("/api/cameras/live/sync", {
+  const response = await adminFetch("/api/cameras/live/sync", {
     method: "POST",
   });
 

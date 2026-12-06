@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import AdminGate from "./components/AdminGate";
 import AutomationsPanel from "./components/AutomationsPanel";
 import CameraPanel from "./components/CameraPanel";
 import LiveViewPanel from "./components/LiveViewPanel";
@@ -10,6 +11,7 @@ import RelayCard from "./components/RelayCard";
 import SystemBanner from "./components/SystemBanner";
 import WateringPanel from "./components/WateringPanel";
 import { RELAYS } from "./config/relays";
+import { setPageTab } from "./services/pageCalls";
 
 const TABS = [
   {
@@ -58,10 +60,22 @@ function startingTab() {
 export default function App() {
   const [activeTab, setActiveTab] = useState(startingTab);
 
+  // The page tells the Pi with each call which tab is open.
+  useEffect(() => {
+    setPageTab(activeTab);
+  }, [activeTab]);
+
   return (
     <main className="min-h-screen bg-ivory text-slate-950">
       <div className="mx-auto max-w-7xl px-5 py-4 sm:px-8 lg:py-6">
         <SystemBanner />
+
+        {/*
+          Looking is open; every button that changes something asks
+          for the admin password, unless admin mode is switched on
+          here.
+        */}
+        <AdminGate />
 
         <nav
           className="mt-4 overflow-x-auto pb-1"

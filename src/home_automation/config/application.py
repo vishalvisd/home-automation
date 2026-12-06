@@ -24,9 +24,14 @@ AUTOMATION_RUNTIME_DIRECTORY = (
     RUNTIME_DIRECTORY / "automations"
 )
 
-# Salted hash of the passphrase that guards the automation scripts.
-# Delete this file on the Pi to set a new passphrase.
-AUTOMATION_PASSPHRASE_FILE = (
+# Salted hash of the admin password: it guards every button that
+# changes something and the automation scripts. Delete this file on
+# the Pi to set a new one.
+ADMIN_PASSPHRASE_FILE = RUNTIME_DIRECTORY / "admin_passphrase.json"
+# Until 6 Dec 2026 the same password guarded only the automation
+# scripts and lived in this file. It is renamed once at start, so the
+# owner's password carries on.
+OLD_AUTOMATION_PASSPHRASE_FILE = (
     RUNTIME_DIRECTORY / "automation_passphrase.json"
 )
 
@@ -68,6 +73,12 @@ MIC_LISTEN_PORT = 3334
 # changes. RAM only, by the owner's choice: it survives a backend
 # restart and is lost when the Pi restarts or loses power.
 PUBLIC_IP_STATE_FILE = Path("/dev/shm/home-automation/public_ip.json")
+# Who uses the page: the devices seen and what they pressed. RAM only,
+# by the owner's choice; lost when the Pi restarts.
+VISITOR_STATE_FILE = Path("/dev/shm/home-automation/visitors.json")
+# The names the owner gives to devices. Written only when he saves one.
+VISITOR_NAMES_FILE = RUNTIME_DIRECTORY / "visitor_names.json"
+
 # How often it is looked for, set in the Public IP tab. Kept with the
 # other settings so a Pi restart does not put it back; written only
 # when the owner changes it.

@@ -60,6 +60,12 @@ class MicSettings(BaseModel):
     # so every module keeps the same length of history.
     ram_limit_mb: int = Field(default=120, ge=5, le=1000)
 
+    # Also copy every finished minute to the USB disk, in the batches
+    # the disk copy of the cameras runs anyway. On the disk the sound is
+    # kept as long as the video. Does nothing while the disk copy of the
+    # cameras is switched off.
+    disk_copy_enabled: bool = True
+
     # Opus bitrate of the stored sound. A change applies the next time a
     # module connects.
     opus_bitrate_kbps: int = Field(default=32, ge=8, le=96)

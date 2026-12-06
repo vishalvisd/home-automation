@@ -160,14 +160,18 @@ class CameraSettings(BaseModel):
     upload_pause_minutes: int = Field(default=20, ge=1, le=180)
     upload_pause_buffer_mb: int = Field(default=200, ge=20, le=1000)
 
-    # Downloads from the Recordings tab of the page. The downloads of
-    # one copy together may ask for at most recordings_limit_minutes of
-    # video within recordings_limit_window_minutes; the disk copy and
-    # the cloud copy are counted separately. Longer stretches are for
-    # the downloader on the Mac. It keeps a download from outside the
-    # home from holding the internet line and the USB disk for long.
+    # Downloads from the Recordings tab of the page. The disk copy has
+    # no limit (owner, 6 Dec 2026). The downloads of the cloud copy
+    # together may ask for at most recordings_limit_minutes of video
+    # within recordings_limit_window_minutes: the Pi fetches those
+    # clips from Backblaze and passes them on, over the home internet
+    # line in both directions.
     recordings_limit_minutes: int = Field(default=360, ge=1, le=1440)
     recordings_limit_window_minutes: int = Field(default=15, ge=1, le=1440)
+
+    # A download longer than this asks for the admin password, from
+    # either copy, against misuse by others in the house.
+    recordings_password_over_minutes: int = Field(default=60, ge=1, le=1440)
 
     # Restart the main router once a night, for its own health, at the
     # moment the day's Backblaze account changes (the first clip after

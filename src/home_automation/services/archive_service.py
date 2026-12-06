@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -54,9 +55,32 @@ CLIP_KEY_PATTERN = re.compile(
     r"^cam\d+/\d{4}/\d{2}/\d{2}/\d{2}/cam_\d+_\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2}\.(mp4|ts)$"
 )
 
+# The days each camera has on the disk, as the last batch found them.
+# Kept in the RAM buffer directory, beside the waiting clips, so the
+# Recordings tab can show its calendar without waking the disk, also
+# after a backend restart.
+KNOWN_DAYS_FILE_NAME = "disk_days.json"
+
 # After the downloader browsed the disk, keep it awake this long in case
 # more requests follow, then park it.
 BROWSE_IDLE_SECONDS = 180
+
+# The room microphones' sound lies beside the camera folders, one folder
+# per module, with the same year/month/day folders below (MicDiskCopy).
+SOUND_DIRECTORY_NAME = "mics"
+
+
+def copy_with_fsync(source: Path, destination: Path) -> None:
+    """Copy a file so that it is really on the disk when this returns."""
+
+    temporary = destination.with_name(destination.name + ".part")
+
+    with open(source, "rb") as src, open(temporary, "wb") as dst:
+        shutil.copyfileobj(src, dst, length=1024 * 1024)
+        dst.flush()
+        os.fsync(dst.fileno())
+
+    temporary.replace(destination)
 
 
 class ArchiveService:
@@ -78,6 +102,11 @@ class ArchiveService:
     full (less than archive_buffer_reserve_mb free), never because of
     a size limit. That needs the disk to be away or failing for a long
     time. The oldest clip of all cameras goes first.
+
+    The room microphones' sound rides along: a batch that runs for the
+    camera clips also lets MicDiskCopy copy its finished minutes
+    (set_sound_copy). A batch is never started for the sound alone, and
+    nothing about the sound is shown in status(), which anyone can read.
     """
 
     def __init__(
@@ -102,7 +131,10 @@ class ArchiveService:
         self._last_flush_bytes = 0
         self._last_error: str | None = None
         self._disk: dict = {}
+        self._known_days: dict | None = None
         self._smart: dict = {}
+        # The room microphones' part (MicDiskCopy), when it started.
+        self._sound_copy = None
         self._parked = False
 
         # For the disk activity log: when we last woke the disk
@@ -202,6 +234,11 @@ class ArchiveService:
             self._early_reason = "low_ram"
             self._wake.set()
 
+    def set_sound_copy(self, sound_copy) -> None:
+        """Let the room microphones' sound ride along with each batch."""
+
+        self._sound_copy = sound_copy
+
     def flush(self, reason: str = "manual") -> dict:
         """Run one batch now. Safe to call from the API."""
 
@@ -213,6 +250,14 @@ class ArchiveService:
     # ------------------------------------------------------------------
     # Browsing the disk (for the downloader on the Mac)
     # ------------------------------------------------------------------
+
+    def disk_root(self) -> Path:
+        """
+        Wake the disk for reading and return its folder. It is parked
+        again a few minutes after the last stay_awake() call.
+        """
+
+        return self._browse_root()
 
     def _browse_root(self) -> Path:
         """
@@ -285,6 +330,83 @@ class ArchiveService:
             raise FileNotFoundError(key)
 
         return path
+
+    def known_days(self) -> dict:
+        """
+        The days each camera has on the disk, as the last batch found
+        them, for the calendar of the Recordings tab. Never wakes the
+        disk, so it is as old as the last batch ("read_at"); empty
+        until a first batch has run since the Pi started.
+        """
+
+        with self._lock:
+            if self._known_days is None:
+                self._known_days = self._load_known_days()
+
+            return {
+                "read_at": self._known_days.get("read_at"),
+                "cameras": {
+                    camera: list(days)
+                    for camera, days in self._known_days["cameras"].items()
+                },
+            }
+
+    def _known_days_file(self) -> Path:
+        return (
+            Path(self._settings_service.get().archive_buffer_directory)
+            / KNOWN_DAYS_FILE_NAME
+        )
+
+    def _load_known_days(self) -> dict:
+        try:
+            stored = json.loads(
+                self._known_days_file().read_text(encoding="utf-8")
+            )
+
+            return {
+                "read_at": str(stored["read_at"]),
+                "cameras": {
+                    str(camera): [str(day) for day in days]
+                    for camera, days in stored["cameras"].items()
+                },
+            }
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {"read_at": None, "cameras": {}}
+
+    def _remember_days(self, archive_root: Path) -> None:
+        cameras: dict[str, list[str]] = {}
+
+        for camera_directory in sorted(archive_root.glob("cam*")):
+            if not camera_directory.is_dir():
+                continue
+
+            days = []
+
+            for day_directory in camera_directory.glob("*/*/*"):
+                relative = "/".join(day_directory.parts[-3:])
+                if day_directory.is_dir() and DAY_DIRECTORY_PATTERN.match(relative):
+                    days.append(relative.replace("/", "-"))
+
+            cameras[camera_directory.name] = sorted(days)
+
+        known = {
+            "read_at": datetime.now(LOCAL_TIME_ZONE).isoformat(timespec="seconds"),
+            "cameras": cameras,
+        }
+
+        with self._lock:
+            self._known_days = known
+
+        # RAM only. If it cannot be written the calendar is simply
+        # empty after a backend restart, until the next batch.
+        try:
+            target = self._known_days_file()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps(known), encoding="utf-8")
+            temporary.replace(target)
+        except OSError as error:
+            LOGGER.warning("Could not note the days on the disk: %s", error)
 
     def stay_awake(self) -> None:
         """
@@ -464,7 +586,7 @@ class ArchiveService:
                 try:
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     size = path.stat().st_size
-                    self._copy_with_fsync(path, destination)
+                    copy_with_fsync(path, destination)
 
                     if destination.stat().st_size != size:
                         raise OSError("size mismatch after copy")
@@ -491,8 +613,13 @@ class ArchiveService:
                         "Disk copy failed for %s: %s", path.name, error
                     )
 
+            # After the clips: the cameras come first.
+            self._copy_sound(archive_root, final=reason == "shutdown")
+
             self._free_space(archive_root, settings.archive_min_free_gb)
             self._read_disk(archive_root)
+            self._remember_days(archive_root)
+            self._note_sound_days(archive_root)
             self._read_smart(settings.archive_disk_device)
 
             with self._lock:
@@ -635,19 +762,57 @@ class ArchiveService:
         except Exception as error:
             self._set_error(f"Could not release the archive disk: {error}")
 
+    def _copy_sound(self, archive_root: Path, final: bool) -> None:
+        """The room microphones' finished minutes, in the same batch."""
+
+        if self._sound_copy is None:
+            return
+
+        try:
+            files, size = self._sound_copy.copy_waiting(
+                archive_root,
+                final=final,
+            )
+        except Exception:
+            # The sound must never fail the batch of the cameras.
+            LOGGER.exception("Copying the sound to the disk failed")
+            return
+
+        if files:
+            LOGGER.info(
+                "Archive batch: %s minute(s) of sound, %.1f MB",
+                files,
+                size / 1e6,
+            )
+
+    def _note_sound_days(self, archive_root: Path) -> None:
+        if self._sound_copy is None:
+            return
+
+        try:
+            self._sound_copy.note_days(archive_root)
+        except Exception:
+            LOGGER.exception("Noting the days of sound on the disk failed")
+
     @staticmethod
-    def _copy_with_fsync(source: Path, destination: Path) -> None:
-        temporary = destination.with_name(destination.name + ".part")
+    def _recording_directories(archive_root: Path) -> list[Path]:
+        """
+        Every folder that holds year/month/day folders: one per camera,
+        and one per room microphone module.
+        """
 
-        with open(source, "rb") as src, open(temporary, "wb") as dst:
-            shutil.copyfileobj(src, dst, length=1024 * 1024)
-            dst.flush()
-            os.fsync(dst.fileno())
-
-        temporary.replace(destination)
+        return [
+            path
+            for pattern in ("cam*", f"{SOUND_DIRECTORY_NAME}/*")
+            for path in archive_root.glob(pattern)
+            if path.is_dir()
+        ]
 
     def _free_space(self, archive_root: Path, min_free_gb: int) -> None:
-        """Delete the oldest day (all cameras) until enough space is free."""
+        """
+        Delete the oldest day until enough space is free: the video of
+        all cameras and the sound of all microphones of that day.
+        """
 
         while True:
             usage = shutil.disk_usage(archive_root)
@@ -655,7 +820,9 @@ class ArchiveService:
             if usage.free >= min_free_gb * 1024**3:
                 return
 
-            days = self._days_on_disk(archive_root)
+            days = self._days_on_disk(
+                self._recording_directories(archive_root)
+            )
 
             if not days:
                 return
@@ -663,7 +830,7 @@ class ArchiveService:
             oldest = days[0]
             removed = 0
 
-            for camera_directory in archive_root.glob("cam*"):
+            for camera_directory in self._recording_directories(archive_root):
                 day_directory = camera_directory / oldest
                 if day_directory.is_dir():
                     removed += sum(1 for _ in day_directory.rglob("*") if _.is_file())
@@ -697,10 +864,12 @@ class ArchiveService:
             return datetime.now(LOCAL_TIME_ZONE)
 
     @staticmethod
-    def _days_on_disk(archive_root: Path) -> list[str]:
+    def _days_on_disk(directories: list[Path]) -> list[str]:
+        """The days found in the given camera or module folders."""
+
         days: set[str] = set()
 
-        for camera_directory in archive_root.glob("cam*"):
+        for camera_directory in directories:
             for day_directory in camera_directory.glob("*/*/*"):
                 relative = "/".join(day_directory.parts[-3:])
                 if day_directory.is_dir() and DAY_DIRECTORY_PATTERN.match(relative):
@@ -710,7 +879,10 @@ class ArchiveService:
 
     def _read_disk(self, archive_root: Path) -> None:
         usage = shutil.disk_usage(archive_root)
-        days = self._days_on_disk(archive_root)
+        # The cameras' days only: this is shown to anyone.
+        days = self._days_on_disk(
+            [path for path in archive_root.glob("cam*") if path.is_dir()]
+        )
 
         with self._lock:
             self._disk = {

@@ -1,5 +1,7 @@
 import asyncio
 import time
+from collections.abc import Iterator
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
@@ -16,12 +18,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from home_automation.api.dependencies import (
+    get_archive_service,
+    get_mic_disk_copy,
     get_mic_passphrase_service,
     get_mic_receiver_service,
     get_mic_settings_service,
     get_mic_store_service,
 )
 from home_automation.config.mic_settings import MicSettings
+from home_automation.services.archive_service import ArchiveService
+from home_automation.services.mic_disk_copy import MicDiskCopy
 from home_automation.services.mic_download import (
     FORMATS,
     DownloadBusyError,
@@ -39,6 +45,7 @@ from home_automation.services.passphrase_service import (
     InvalidPassphraseError,
     PassphraseAlreadySetError,
     PassphraseService,
+    WrongPassphraseError,
 )
 
 
@@ -55,6 +62,10 @@ LIVE_POLL_SECONDS = 0.02
 # this often, so the connection stays in use.
 LIVE_SILENCE_EVERY_SECONDS = 1.0
 LIVE_SILENCE = bytes(512)
+
+# The longest stretch one download from the USB disk may cover. The page
+# takes the whole file into the browser's memory before saving it.
+DISK_DOWNLOAD_MAX_HOURS = 24
 
 
 PassphraseServiceDependency = Annotated[
@@ -77,9 +88,24 @@ StoreServiceDependency = Annotated[
     Depends(get_mic_store_service),
 ]
 
+DiskCopyDependency = Annotated[
+    MicDiskCopy,
+    Depends(get_mic_disk_copy),
+]
+
+ArchiveDependency = Annotated[
+    ArchiveService,
+    Depends(get_archive_service),
+]
+
 
 class PassphraseBody(BaseModel):
     passphrase: str
+
+
+class PassphraseChangeBody(BaseModel):
+    current: str
+    new: str
 
 
 class GeneralSettingsUpdate(BaseModel):
@@ -89,6 +115,7 @@ class GeneralSettingsUpdate(BaseModel):
     keep_minutes: int
     ram_limit_mb: int
     opus_bitrate_kbps: int
+    disk_copy_enabled: bool = True
 
 
 class ModuleUpdate(BaseModel):
@@ -106,8 +133,8 @@ def require_passphrase(
 
     The page sends the passphrase with each request in the
     X-Mics-Passphrase header, percent-encoded because a header cannot
-    carry every character. It is a passphrase of its own, not the one
-    of the automation scripts.
+    carry every character. It is a passphrase of its own, not the
+    admin password.
     """
 
     if not passphrases.is_set():
@@ -167,10 +194,34 @@ def check_passphrase() -> dict:
     return {"ok": True}
 
 
+@router.post("/passphrase/change")
+def change_passphrase(
+    body: PassphraseChangeBody,
+    passphrases: PassphraseServiceDependency,
+) -> dict:
+    """Replaces the passphrase; the present one is given in the body."""
+
+    try:
+        passphrases.change(body.current, body.new)
+    except InvalidPassphraseError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+    except WrongPassphraseError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="The present passphrase is wrong.",
+        )
+
+    return {"changed": True}
+
+
 @router.get("/status", dependencies=[PassphraseRequired])
 def mic_status(
     receiver: ReceiverServiceDependency,
     store: StoreServiceDependency,
+    disk_copy: DiskCopyDependency,
 ) -> dict:
     """Every module's health and what is stored, for the page."""
 
@@ -178,8 +229,14 @@ def mic_status(
     storage = store.status()
     stored_by_module = storage.pop("modules")
 
+    # The copy on the USB disk, as the last batch left it. Reading this
+    # never wakes the disk.
+    storage["disk"] = disk_copy.status()
+    days_by_module = storage["disk"].pop("days")
+
     for module in receiving["modules"]:
         module["stored"] = stored_by_module.get(module["id"])
+        module["disk_days"] = days_by_module.get(module["id"], [])
 
     return {
         **receiving,
@@ -355,6 +412,70 @@ async def listen_live(
     )
 
 
+def _wake_disk(archive: ArchiveService):
+    """The USB disk's folder, woken for reading; 503 when it cannot be."""
+
+    try:
+        return archive.disk_root()
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"The USB disk cannot be read: {error}",
+        ) from error
+
+
+def _keeping_disk_awake(
+    pieces: Iterator[bytes],
+    archive: ArchiveService,
+) -> Iterator[bytes]:
+    """Pass a download on, and keep the disk from parking under it."""
+
+    try:
+        for piece in pieces:
+            archive.stay_awake()
+            yield piece
+    finally:
+        # Also when the browser went away half way.
+        close = getattr(pieces, "close", None)
+
+        if close is not None:
+            close()
+
+
+@router.get(
+    "/modules/{module_id}/disk",
+    dependencies=[PassphraseRequired],
+)
+def disk_day(
+    module_id: str,
+    service: SettingsServiceDependency,
+    disk_copy: DiskCopyDependency,
+    archive: ArchiveDependency,
+    day: Annotated[str, Query(pattern=r"^\d{4}-\d{2}-\d{2}$")],
+) -> dict:
+    """
+    What the USB disk holds of one module for one day (India time):
+    the unbroken stretches of sound. This wakes the disk; it is parked
+    again a few minutes later.
+    """
+
+    if service.get().module(module_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown module: {module_id}",
+        )
+
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail="That is not a day.",
+        ) from error
+
+    return disk_copy.day_on_disk(_wake_disk(archive), module_id, day)
+
+
 @router.get(
     "/modules/{module_id}/download",
     dependencies=[PassphraseRequired],
@@ -363,6 +484,8 @@ def download(
     module_id: str,
     service: SettingsServiceDependency,
     store: StoreServiceDependency,
+    disk_copy: DiskCopyDependency,
+    archive: ArchiveDependency,
     start: Annotated[float, Query(description="seconds since 1970")],
     end: Annotated[float, Query(description="seconds since 1970")],
     file_format: Annotated[
@@ -370,6 +493,7 @@ def download(
         Query(alias="format"),
     ] = "mp3",
     level: bool = True,
+    source: Literal["ram", "disk"] = "ram",
 ) -> StreamingResponse:
     """
     The stored sound of one module between two moments, as one file.
@@ -378,6 +502,11 @@ def download(
     out. Opus is the stored sound itself, joined and not converted, so
     "level" does nothing there. A hole in the stored sound is simply
     left out: the file is then shorter than the time asked for.
+
+    "ram" reads only what is still in RAM and never touches the USB
+    disk. "disk" wakes the disk and reads the copy there, together with
+    the newest minutes that are still only in RAM; the disk is parked
+    again a few minutes after the download ends.
     """
 
     module = service.get().module(module_id)
@@ -395,7 +524,35 @@ def download(
         )
 
     end = min(end, time.time())
-    files = store.files_between(module_id, start, end)
+
+    if source == "disk":
+        if end - start > DISK_DOWNLOAD_MAX_HOURS * 3600:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"One download holds {DISK_DOWNLOAD_MAX_HOURS} hours "
+                    "at most. Take a shorter stretch."
+                ),
+            )
+
+        root = _wake_disk(archive)
+
+        # A minute that is in both places is read from the disk: the
+        # copy in RAM may be deleted for its age while the file is made.
+        by_name = {
+            stored.path.name: stored for stored in store.files_of(module_id)
+        }
+        by_name.update(
+            (stored.path.name, stored)
+            for stored in disk_copy.files_between(root, module_id, start, end)
+        )
+        files = store.timed_between(
+            sorted(by_name.values(), key=lambda stored: stored.started),
+            start,
+            end,
+        )
+    else:
+        files = store.files_between(module_id, start, end)
 
     if not files:
         raise HTTPException(
@@ -417,6 +574,9 @@ def download(
     # The file is named by the first sound it really holds.
     first_sound = max(start, files[0][1])
     name = download_name(module.name or module.id, first_sound, ending)
+
+    if source == "disk":
+        pieces = _keeping_disk_awake(pieces, archive)
 
     return StreamingResponse(
         pieces,
