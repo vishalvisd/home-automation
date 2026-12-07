@@ -435,9 +435,42 @@ about 70 %), it answered a ping in 24 ms on average while sending
 (before: 450 to 500 ms), and 149 KB of memory were free. The owner
 listened live: no break and no disturbance. Module 1, still on
 `mic-module-1`, stopped losing sound at the same time and answered in
-8 ms: module 2 had been keeping the shared Wi-Fi channel busy. So the
-step is enough and compressing the sound is not needed for now.
-Modules 1 and 3 are to get `mic-module-2` as well.
+8 ms: module 2 had been keeping the shared Wi-Fi channel busy. Modules
+1 and 3 got `mic-module-2` the same day.
+
+That it was "enough" was said too soon, after three minutes. Module 2
+ran about 18.5 hours clean and from about 10:02 on 7 Dec lost 60 to
+90 % again (figures in `docs/hardware-and-network.md`). A pause did
+not help: the link carries less than the sound at its full size, and a
+longer queue cannot change that.
+
+### Sound sizes, picked by the module or set in the page (7 Dec 2026)
+
+| Decision | Reason |
+|---|---|
+| A module can send its sound in three sizes: full (as before), small (a quarter) and smallest (an eighth, like a telephone call). Firmware `mic-module-3` | A link too weak for the full size must get less to carry. The owner agreed without a listening test, because the size can be changed at any time |
+| By default the module picks the size itself. When its waiting queue stays half full for a second it goes one size smaller, and again if needed. After 5 calm minutes it tries one size larger; a try that fails doubles the wait before the next, up to an hour | The owner's requirement: it must tune itself until the loss is gone or nothing is left to tune |
+| Each module has a choice in the "Over" tab: Automatic, Full, Small, Smallest. The tab also shows the size in use | The owner's requirement: when he cannot hear well enough he sets it by hand |
+| **The Pi now sends one thing to a module: that choice.** It goes over the connection the module itself opened. This changes the decision of 28 Nov that the Pi sends nothing back (owner, 7 Dec 2026) | Without it the page could not override the module. Still one port, the module still calls the Pi, and no module has or needs an address |
+| The queue in the module is 96 KB: about 3 seconds at full, 11 at small, 20 at smallest | A slow stretch then costs delay and no sound. Accepted with it: live listening can be that much late on a bad link |
+| The small sizes are coded 4 times louder by the module and made 4 times quieter again by the Pi. What is stored has the same loudness at every size | The sound of these microphones is very quiet and the coder is coarse at the bottom. The rule that loudness is not changed before storing still holds for what is stored |
+| The Pi turns every size back into plain sound as it arrives, so storing, live listening, the disk copy and downloads are as before | One place changes, nothing behind it |
+| Modules on older firmware keep working at the full size; the page says they cannot send smaller | Nothing has to be flashed at once |
+| The Pi decodes with the `audioop-lts` package, with plain Python as a fallback | The standard library lost these helpers with Python 3.13. Decoding in plain Python would cost several percent of a core per module |
+
+Checked on the Mac (`tests/check_mics.py`, 213 checks): the firmware's
+coder gives bit for bit what the Pi expects; its filter for smallest
+passes voice tones and removes what 8000 samples a second cannot hold;
+the picking steps down, tries up, backs off and obeys a fixed size as
+described; the Pi stores every size at the same loudness and tells a
+module its size at once; an older module is left alone. The choice was
+tried in a browser against a stand-in module. `mic-module-3` compiles
+(program 59 % of the space). Not yet run on a real module: how the
+sizes sound by ear, and whether small or smallest ends module 2's
+loss.
+
+If even smallest does not get through a link, only a better link
+helps: a board with an outside antenna, or a nearer access point.
 
 ## Next round of changes (agreed 6 Dec 2026)
 

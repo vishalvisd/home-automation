@@ -355,6 +355,23 @@ export default function MicPanel({ active }) {
     );
   }
 
+  // The size a module sends its sound in. The Pi tells the module at
+  // once; on "auto" the module picks the size by itself.
+  function chooseSend(module, send) {
+    act(
+      `send-${module.id}`,
+      () =>
+        saveMicModule(module.id, {
+          name: module.name,
+          enabled: module.enabled,
+          send,
+        }),
+      send === "auto"
+        ? "The module now picks its sound size by itself."
+        : `Sound size set to ${send}. The module is told at once.`,
+    );
+  }
+
   function removeModule(module) {
     const sure = window.confirm(
       `Remove ${module.name || module.id} from the list and delete its `
@@ -852,6 +869,37 @@ export default function MicPanel({ active }) {
                         <dt className="text-slate-500">Sound lost on the way</dt>
                         <dd className="text-slate-900">
                           {span((module.frames_lost || 0) * 0.016)}
+                        </dd>
+
+                        <dt className="text-slate-500">Sound size</dt>
+                        <dd className="text-slate-900">
+                          {module.can_be_told ? (
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <select
+                                value={module.send || "auto"}
+                                onChange={(event) =>
+                                  chooseSend(module, event.target.value)
+                                }
+                                disabled={pending !== null}
+                                aria-label="Sound size"
+                                title="A weak Wi-Fi link cannot carry the sound at its full size. Smaller sizes get through; Smallest sounds like a telephone call."
+                                className="rounded-lg border border-coffee/30 bg-ivory px-2 py-1 text-sm"
+                              >
+                                <option value="auto">Automatic</option>
+                                <option value="full">Full</option>
+                                <option value="small">Small (a quarter)</option>
+                                <option value="smallest">Smallest (an eighth)</option>
+                              </select>
+
+                              <span className="text-slate-600">
+                                now {health.send || "?"}
+                                {Number(health.queue) >= 25
+                                  && `, waiting queue ${health.queue}% full`}
+                              </span>
+                            </span>
+                          ) : (
+                            "full (this firmware cannot send smaller)"
+                          )}
                         </dd>
                       </>
                     ) : (

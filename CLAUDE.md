@@ -344,6 +344,25 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   only behind the microphone passphrase.
 - The stored sound is as the module sent it. Loudness is applied when
   listening or downloading, never before storing.
+- A module sends its sound in one of three sizes, full, small or
+  smallest (`firmware/mic_module/sound_sizes.h`, frames in
+  `mic_protocol.py`), because a weak Wi-Fi link cannot carry the full
+  size. By default the module picks the size itself from how full its
+  waiting queue is. The owner can fix it per module in the tab
+  (`send` in `runtime/mics.json`).
+- That choice is the one thing the Pi ever sends to a module, and only
+  over the connection the module opened (`_tell_send` in
+  `MicReceiverService`). Do not add other messages to a module, and do
+  not make the Pi call one.
+- The Pi turns every size back into plain sound on arrival
+  (`SoundDecoder`), so everything behind it is the same for all sizes.
+  The small sizes travel 4 times louder and are made quieter again;
+  what is stored must have the same loudness at every size.
+- `firmware/mic_module/sound_sizes.h` has no Arduino in it on purpose:
+  `tests/check_mics.py` compiles it on the Mac
+  (`tests/mic_firmware_check.cpp`) and checks its coding bit for bit
+  against the Pi's and its picking against made-up queues. Change the
+  coding or the picking only together with those checks.
 - Every `/api/mics` address is behind the microphone passphrase
   (`PassphraseService`, hash in `runtime/mic_passphrase.json`), which
   is not the automation one. Keep every new microphone address behind

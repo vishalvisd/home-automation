@@ -149,13 +149,15 @@ export async function saveMicSettings(settings) {
 
 
 // A module's room name, and whether it is switched on.
-export async function saveMicModule(moduleId, { name, enabled }) {
+// "send" is the size the module sends its sound in: auto, full, small
+// or smallest. Left out, it stays as it is.
+export async function saveMicModule(moduleId, { name, enabled, send }) {
   const response = await fetch(`/api/mics/modules/${moduleId}`, {
     method: "PUT",
     headers: guardHeaders({
       "Content-Type": "application/json",
     }),
-    body: JSON.stringify({ name, enabled }),
+    body: JSON.stringify({ name, enabled, send }),
   });
 
   return handleResponse(response);

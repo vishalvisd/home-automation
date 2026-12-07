@@ -40,13 +40,17 @@ To try the page against this stand-in on the Mac (modules call port
     uv run python tests/check_mics.py --serve 8011
 """
 
+import array
 import http.client
 import json
 import logging
+import math
 import os
+import random
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -70,6 +74,7 @@ from home_automation.api.visitor_middleware import VisitorMiddleware
 from home_automation.services import archive_service as archive_module
 from home_automation.services import mic_disk_copy as disk_copy_module
 from home_automation.services import mic_download as download_module
+from home_automation.services import mic_protocol as protocol
 from home_automation.services import mic_receiver_service as receiver_module
 from home_automation.services import passphrase_service as passphrase_module
 from home_automation.services.archive_service import ArchiveService
@@ -1192,6 +1197,304 @@ def check_lost_sound(backend: Backend, good: str) -> None:
     )
 
 
+def check_sound_sizes(backend: Backend, good: str) -> None:
+    """The smaller sound sizes, and the Pi telling a module which to send."""
+
+    # --- the coding itself --------------------------------------------
+    rng = random.Random(3)
+    frames = [
+        array.array(
+            "h",
+            (
+                int(400 * math.sin(2 * math.pi * 300 * (n * 256 + i) / 16000)
+                    + rng.gauss(0, 30))
+                for i in range(256)
+            ),
+        ).tobytes()
+        for n in range(40)
+    ]
+
+    for kind, label in (
+        (protocol.FRAME_AUDIO_SMALL, "small"),
+        (protocol.FRAME_AUDIO_SMALLEST, "smallest"),
+    ):
+        coder = protocol.SoundCoder()
+        fast, plain = protocol.SoundDecoder(), protocol.SoundDecoder(fast=False)
+        agree, lengths, sizes = True, set(), set()
+
+        for number, frame in enumerate(frames):
+            wire = coder.encode(kind, number, frame)
+            sizes.add(len(wire))
+            sequence, sound = fast.decode(wire[2], wire[5:])
+            agree = agree and (sequence, sound) == plain.decode(wire[2], wire[5:])
+            agree = agree and sequence == number
+            lengths.add(len(sound))
+
+        check(f"{label}: every frame comes back as 16 ms of plain sound", lengths == {512}, str(lengths))
+        check(f"{label}: the fast and the plain Python decoder give the same", agree)
+        check(
+            f"{label}: a frame is {'140' if label == 'small' else '76'} bytes on the air, against 521 in full",
+            sizes == ({140} if label == "small" else {76}),
+            str(sizes),
+        )
+
+    decoder = protocol.SoundDecoder()
+    wire = protocol.SoundCoder().encode(protocol.FRAME_AUDIO_SMALL, 0, frames[0])
+
+    for label, payload in (
+        ("too short", wire[5:-3]),
+        ("with an impossible step", wire[5:11] + bytes([200]) + wire[12:]),
+    ):
+        try:
+            decoder.decode(protocol.FRAME_AUDIO_SMALL, payload)
+            refused = False
+        except protocol.ProtocolError:
+            refused = True
+        check(f"a small frame {label} is refused", refused)
+
+    # --- stored sound of each size --------------------------------------
+    levels = {}
+
+    mine = ["esp32-mic-5set", "esp32-mic-5old"]
+
+    for size in ("full", "small", "smallest"):
+        name = f"esp32-mic-5{size}"
+        mine.append(name)
+        folder = backend.storage / name
+        module = FakeModule("127.0.0.1", MODULE_PORT, name, size=size)
+        module.connect()
+        module.stream(tone_frames(), 3)
+
+        status = module_status(good, name)
+        check(
+            f"{size}: the module's sound is taken and stored",
+            status.get("recording") is True and status.get("frames_lost") == 0,
+            str(status.get("recorder_error")),
+        )
+        check(
+            f"{size}: the page is told which size the module uses",
+            status.get("health", {}).get("send") == size
+            and status.get("send") == "auto" and status.get("can_be_told") is True,
+            str(status.get("health")),
+        )
+
+        module.skip(31)                      # half a second not sent
+        module.stream(tone_frames(), 1)
+        lost = module_status(good, name).get("frames_lost")
+        module.close()
+        wait_until(lambda: module_status(good, name).get("connected") is False)
+
+        files = sorted(folder.glob("*.opus"))
+        total = sum(duration(path) for path in files)
+        check(f"{size}: lost sound is counted and filled as before", lost == 31, str(lost))
+        check(f"{size}: 4 s sent with half a second lost is 4.5 s stored", 4.1 <= total <= 4.9, f"{total:.2f} s")
+        levels[size] = max(loudness(path) for path in files)
+
+    check(
+        "the stored sound is as loud at every size",
+        abs(levels["small"] - levels["full"]) < 1.5
+        and abs(levels["smallest"] - levels["full"]) < 1.5,
+        str(levels),
+    )
+
+    # --- the Pi tells a module its size ----------------------------------
+    name = "esp32-mic-5set"
+    module = FakeModule("127.0.0.1", MODULE_PORT, name)
+    module.connect()
+    module.stream(tone_frames(), 0.5)
+    check("a module that listens is told its size right after its hello", module.told == ["auto"], str(module.told))
+
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "Study", "enabled": True, "send": "smallest"},
+    )
+    module.stream(tone_frames(), 0.5)
+    check("a size chosen in the page reaches the module at once",
+          code == 200 and module.told == ["auto", "smallest"] and module.size == "smallest", str(module.told))
+
+    module.stream(tone_frames(), 1)
+    status = module_status(good, name)
+    check("...and the module's sound then arrives in that size, without a break",
+          status.get("health", {}).get("send") == "smallest" and status.get("send") == "smallest"
+          and status.get("frames_lost") == 0, str(status.get("health")))
+
+    saved = json.loads(backend.settings_file.read_text(encoding="utf-8"))
+    check("the choice is kept in runtime/mics.json",
+          next(m for m in saved["modules"] if m["id"] == name)["send"] == "smallest")
+
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "Study room", "enabled": True},
+    )
+    module.stream(tone_frames(), 0.3)
+    check("saving a room name without a size leaves the size alone, and nothing is sent again",
+          code == 200 and module.told == ["auto", "smallest"]
+          and module_status(good, name).get("send") == "smallest")
+
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "Study room", "enabled": True, "send": "tiny"},
+    )
+    check("a size that does not exist is refused", code == 422, str(code))
+
+    module.close()
+    wait_until(lambda: module_status(good, name).get("connected") is False)
+
+    again = FakeModule("127.0.0.1", MODULE_PORT, name)
+    again.connect()
+    again.stream(tone_frames(), 0.5)
+    check("a module that calls again is told the chosen size again", again.told == ["smallest"], str(again.told))
+    again.close()
+    wait_until(lambda: module_status(good, name).get("connected") is False)
+
+    # --- a module on older firmware --------------------------------------
+    name = "esp32-mic-5old"
+    old = FakeModule("127.0.0.1", MODULE_PORT, name, listens=False)
+    old.connect()
+    old.stream(tone_frames(), 0.5)
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "", "enabled": True, "send": "small"},
+    )
+    old.stream(tone_frames(), 0.5)
+    status = module_status(good, name)
+    check("a module on older firmware works as before and is shown as one that cannot be told",
+          status.get("recording") is True and status.get("can_be_told") is False)
+
+    old._socket.setblocking(False)
+    try:
+        sent_to_old = old._socket.recv(100)
+    except BlockingIOError:
+        sent_to_old = b""
+    check("...and the Pi sends it nothing", sent_to_old == b"", str(sent_to_old))
+    old.close()
+    wait_until(lambda: module_status(good, name).get("connected") is False)
+
+    # Leave the list and the stored sound as the checks after this one
+    # expect them: without the modules made up here.
+    for name in mine:
+        call("DELETE", f"/api/mics/modules/{name}", passphrase=good)
+        shutil.rmtree(backend.storage / name, ignore_errors=True)
+
+
+def check_firmware_sound(folder: Path) -> None:
+    """
+    The firmware's own sound coding and size picking, run on this
+    machine from the very file the firmware is built from.
+    """
+
+    compiler = shutil.which("c++")
+
+    if compiler is None:
+        print("skip  no C++ compiler here: the firmware's sound coding was not run")
+        return
+
+    program = folder / "mic_firmware_check"
+    built = subprocess.run(
+        [compiler, "-std=c++11", "-o", str(program),
+         str(Path(__file__).with_name("mic_firmware_check.cpp"))],
+        capture_output=True, text=True,
+    )
+    check("the firmware's sound file compiles on this machine", built.returncode == 0, built.stderr[:300])
+
+    def tone(frequency: float, level: int, frames: int = 40) -> bytes:
+        return array.array(
+            "h",
+            (int(level * math.sin(2 * math.pi * frequency * i / 16000)) for i in range(256 * frames)),
+        ).tobytes()
+
+    def run(mode: str, data: bytes) -> bytes:
+        return subprocess.run([str(program), mode], input=data, capture_output=True, check=True).stdout
+
+    # --- small: the same bits as the Pi's coder ---------------------------
+    rng = random.Random(11)
+    sound = array.array(
+        "h",
+        (
+            max(-32768, min(32767, int(
+                1500 * math.sin(2 * math.pi * 310 * i / 16000)
+                + 600 * math.sin(2 * math.pi * 2100 * i / 16000)
+                + rng.gauss(0, 120)
+            )))
+            for i in range(256 * 120)
+        ),
+    ).tobytes()
+
+    coded = run("small", sound)
+    state, same = None, len(coded) == 120 * 131
+
+    for number in range(120):
+        part = coded[number * 131:(number + 1) * 131]
+        ours, new_state = protocol.audioop.lin2adpcm(sound[number * 512:(number + 1) * 512], 2, state)
+        same = same and struct.unpack("<hB", part[:3]) == (state or (0, 0)) and part[3:] == ours
+        state = new_state
+
+    check("firmware, small: codes the sound bit for bit as the Pi expects", same)
+
+    # --- smallest: voices pass, what 8000 samples cannot hold is taken away
+    def level_after(frequency: float) -> float:
+        coded = run("smallest", tone(frequency, 4000))
+        decoder = protocol.SoundDecoder()
+        peak = 0
+
+        for number in range(len(coded) // 67):
+            part = coded[number * 67:(number + 1) * 67]
+            payload = struct.pack("<I", number) + part
+            _, pcm = decoder.decode(protocol.FRAME_AUDIO_SMALLEST, payload)
+
+            if number >= 5:                 # after the filter has filled
+                peak = max(peak, max(abs(v) for v in struct.unpack("<256h", pcm)))
+
+        return peak * protocol.SMALL_GAIN / 4000      # 1.0 means unchanged
+
+    low, middle, high = level_after(500), level_after(2500), level_after(6000)
+    check("firmware, smallest: a 500 Hz and a 2500 Hz tone come through at their level",
+          0.85 <= low <= 1.15 and 0.75 <= middle <= 1.15, f"{low:.2f}, {middle:.2f}")
+    check("firmware, smallest: a 6000 Hz tone, too high for it, is taken away", high < 0.12, f"{high:.2f}")
+
+    # --- picking the size ----------------------------------------------
+    def tuner(script: list[str]) -> list[tuple[float, str]]:
+        answer = subprocess.run(
+            [str(program), "tuner"], input="\n".join(script) + "\n",
+            capture_output=True, text=True, check=True,
+        ).stdout
+        return [(int(line.split()[0]) / 1000, line.split()[1]) for line in answer.splitlines()]
+
+    def blocks(start: float, end: float, percent: int, dropped: int = 0) -> list[str]:
+        return [f"{ms} {percent} {dropped}" for ms in range(int(start * 1000), int(end * 1000), 16)]
+
+    steps = tuner(blocks(0, 600, 10))
+    check("picking: a link that keeps up stays at the full size", steps == [(0.0, "full")], str(steps))
+
+    steps = tuner(blocks(0, 10, 5) + blocks(10, 200, 80))
+    check("picking: a queue that stays half full for a second makes it small",
+          len(steps) >= 2 and steps[1][1] == "small" and 10.9 <= steps[1][0] <= 11.2, str(steps))
+    check("picking: still behind after the queue had 15 seconds to empty makes it smallest",
+          len(steps) == 3 and steps[2][1] == "smallest" and 25.9 <= steps[2][0] <= 26.3, str(steps))
+
+    # Small helps; 5 calm minutes later it tries full, which fails at once.
+    script = blocks(0, 10, 5) + blocks(10, 12.1, 80) + blocks(12.1, 312.2, 5) + blocks(312.2, 320, 80)
+    script += blocks(320, 2000, 5)
+    steps = tuner(script)
+    check("picking: after 5 calm minutes the larger size is tried",
+          len(steps) >= 3 and steps[2][1] == "full" and 311 <= steps[2][0] <= 313, str(steps))
+    check("picking: a try that fails is given up within seconds",
+          len(steps) >= 4 and steps[3][1] == "small" and steps[3][0] - steps[2][0] <= 3, str(steps))
+    # The link was behind until second 320, so the calm starts there.
+    check("picking: the next try then comes after twice the wait, 10 calm minutes",
+          len(steps) >= 5 and steps[4][1] == "full" and 919 <= steps[4][0] <= 922, str(steps))
+    check("picking: a try that holds is kept", len(steps) == 5, str(steps))
+
+    steps = tuner(blocks(0, 5, 5) + ["mode 3"] + blocks(5, 20, 5) + ["mode 1"] + blocks(20, 40, 90))
+    check("picking: a size fixed by the Pi is taken at once and kept, however full the queue",
+          steps == [(0.0, "full"), (4.992, "smallest"), (19.992, "full")], str(steps))
+
+    steps = tuner(["mode 2"] + blocks(0, 5, 5) + ["mode 0"] + blocks(5, 400, 5))
+    check("picking: back on automatic it goes on from the size in use and tries larger after 5 minutes",
+          len(steps) == 3 and steps[1][1] == "small" and steps[2][1] == "full"
+          and 303 <= steps[2][0] <= 307, str(steps))
+
+
 def check_refusals(backend: Backend, good: str) -> None:
     def refused(label: str, module: FakeModule) -> None:
         check(label, module.is_closed_by_other_side(4), "still connected")
@@ -1523,6 +1826,8 @@ def run_checks() -> None:
         check_passphrase(backend, good)
         check_receiving(backend, good)
         check_lost_sound(backend, good)
+        check_sound_sizes(backend, good)
+        check_firmware_sound(folder)
         check_live(backend, good)
         check_download(backend, good, folder)
         check_disk_download(backend, good, folder)

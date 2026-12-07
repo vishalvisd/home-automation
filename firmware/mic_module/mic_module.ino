@@ -11,8 +11,13 @@
 //      16-bit, mono), together with its own health. If the call fails or
 //      drops, it calls again every few seconds, for ever.
 //      The sound goes out in a few full-size WiFi packets a second, not one
-//      small packet per 16 ms block, and may wait up to 2 seconds for a slow
-//      link before a block is given up. See "how the sound is sent" below.
+//      small packet per 16 ms block, and waits in a queue for a slow link
+//      before a block is given up. See "how the sound is sent" below.
+//      On a weak link the sound is sent smaller: a quarter or an eighth of
+//      its size (sound_sizes.h). The module picks the size by itself, or
+//      the owner fixes it in the Pi's page; the Pi then says so over this
+//      same connection. That is the only thing the module ever reads from
+//      the Pi.
 //
 // The module calls the Pi; nothing calls the module for sound. So a module
 // needs no fixed address on the router. How the sound is packed is written in
@@ -45,8 +50,11 @@
 // fill it in. secrets.h is ignored by git and must never be committed.
 #include "secrets.h"
 
+// The smaller sound sizes and the picking of one. Plain C++, no Arduino in it.
+#include "sound_sizes.h"
+
 // ---- change this text on every upload, so the log proves the new code is running ----
-#define FW_VERSION "mic-module-2"
+#define FW_VERSION "mic-module-3"
 
 // ---- where the sound goes: the Pi. The Pi has these same two values in
 //      src/home_automation/config/application.py. Change both together. ----
@@ -77,6 +85,9 @@ char HOSTNAME[24] = "esp32-mic";            // becomes esp32-mic-xxxx in setup()
 #define FRAME_HELLO  1
 #define FRAME_AUDIO  2
 #define FRAME_STATUS 3
+#define FRAME_AUDIO_SMALL    4               // a quarter of the size
+#define FRAME_AUDIO_SMALLEST 5               // an eighth
+#define FRAME_SETTINGS 16                    // from the Pi: which size to send
 #define FRAME_HEADER_BYTES 5                // 0xA5 0x5A, kind, length (2 bytes, low byte first)
 #define AUDIO_FRAME_BYTES (FRAME_HEADER_BYTES + 4 + FRAME_SAMPLES * 2)
 
@@ -87,11 +98,16 @@ char HOSTNAME[24] = "esp32-mic";            // becomes esp32-mic-xxxx in setup()
 // So the blocks are collected and sent together. Eleven blocks are 5731 bytes,
 // which is four full WiFi packets and exactly what the ESP32 lets be on the way
 // at one time. That makes about 23 packets a second instead of 62, for the same
-// sound. And the queue holds 2 seconds, so a slow moment costs no sound.
-// The price: live listening is up to 0.2 s later, and up to 2 s on a bad link.
+// sound. And the queue holds sound for a slow moment, so that costs no sound.
+// The price: live listening is up to 0.2 s later, and later still on a bad link.
+//
+// Measured on 7 Dec 2026: that was not enough. Module 2 ran 18 hours and then
+// lost 60 to 90 % again; at the full size its link sits at its limit. So the
+// sound can also be sent smaller (sound_sizes.h), and the queue is longer:
+// 96 KB hold 3 seconds at the full size, 11 at small and 20 at smallest.
 #define SEND_BATCH_BYTES (AUDIO_FRAME_BYTES * 11)   // send when this much waits ...
 #define SEND_MAX_WAIT_MS 250                         // ... or when something has waited this long
-#define TX_CAPACITY (AUDIO_FRAME_BYTES * 125)        // room for 2 seconds of sound
+#define TX_CAPACITY (AUDIO_FRAME_BYTES * 184)        // 95864 bytes, taken from free memory at start
 
 // Version text plus compile time. It changes on every build, so every new build
 // goes on trial even if FW_VERSION was not changed.
@@ -110,7 +126,8 @@ bool piFailLogged = false;
 unsigned long lastPiTryMs = 0;
 unsigned long lastSendMs = 0;               // last time the Pi took some bytes
 unsigned long lastSendTryMs = 0;            // last time the queue was handed to WiFi
-static uint8_t txBuf[TX_CAPACITY];          // frames waiting to go to the Pi
+static uint8_t* txBuf = NULL;               // frames waiting to go to the Pi (made in setupQueue)
+static size_t txCapacity = 0;               // how much it holds
 static size_t txLen = 0;
 uint32_t audioSeq = 0;                      // counts every 16 ms block taken from the mic, sent or not
 uint32_t droppedFrames = 0;                 // blocks that could not be sent since start
@@ -119,6 +136,13 @@ int micPeak = 0;                            // loudest sample since the last sta
 bool twoMics = false;                       // becomes true when a second mic is seen (2CH board)
 static int32_t i2sBuf[FRAME_SAMPLES * 2];   // 2 slots per frame, the mic is in the even one
 static int16_t pcmBuf[FRAME_SAMPLES];
+static int16_t loudBuf[FRAME_SAMPLES];      // the same sound SMALL_GAIN times louder, for the small sizes
+
+SizeTuner tuner;                            // which size to send, and when to change it
+AdpcmState coder;                           // where the 4-bit coder stands
+HalfRate halfRate;                          // 16000 to 8000 samples a second
+static uint8_t rxBuf[69];                   // one frame from the Pi (5 + 63 bytes, and an end mark)
+static size_t rxLen = 0;
 
 // Print one line to USB serial and, if someone is connected, to the WiFi log.
 void logLine(const char* fmt, ...) {
@@ -218,11 +242,29 @@ void setupMic() {
 
 // ---- talking to the Pi ----
 
+// The queue is too large to be a fixed part of the program, so it is taken
+// from free memory once, at the start, before WiFi takes its share. If the
+// full size cannot be had, a smaller one is taken; with none at all the
+// module sends no sound but still joins WiFi and can be updated.
+void setupQueue() {
+  static const size_t tries[] = { TX_CAPACITY, AUDIO_FRAME_BYTES * 125, AUDIO_FRAME_BYTES * 62, AUDIO_FRAME_BYTES * 16 };
+  for (size_t i = 0; i < sizeof(tries) / sizeof(tries[0]) && txBuf == NULL; i++) {
+    txBuf = (uint8_t*)malloc(tries[i]);
+    if (txBuf != NULL) txCapacity = tries[i];
+  }
+  Serial.printf("Sound queue: %u bytes\n", (unsigned)txCapacity);
+}
+
+// How full the queue is, 0 to 100.
+uint32_t queuePercent() {
+  return txCapacity == 0 ? 0 : (uint32_t)(txLen * 100 / txCapacity);
+}
+
 // Put one frame in the queue for the Pi. Queues nothing and returns false
 // if there is no room. A frame is never queued in part.
 bool queueFrame(uint8_t kind, const uint8_t* payload, size_t len) {
   size_t total = FRAME_HEADER_BYTES + len;
-  if (txLen + total > TX_CAPACITY) return false;
+  if (txLen + total > txCapacity) return false;
   uint8_t* p = txBuf + txLen;
   p[0] = 0xA5;
   p[1] = 0x5A;
@@ -248,8 +290,72 @@ bool queueText(uint8_t kind, const char* fmt, ...) {
 bool queueAudio(uint32_t seq) {
   static uint8_t payload[4 + sizeof(pcmBuf)];
   memcpy(payload, &seq, 4);                 // the ESP32 stores numbers low byte first, as the Pi expects
-  memcpy(payload + 4, pcmBuf, sizeof(pcmBuf));
-  return queueFrame(FRAME_AUDIO, payload, sizeof(payload));
+
+  if (tuner.size == SIZE_FULL) {
+    memcpy(payload + 4, pcmBuf, sizeof(pcmBuf));
+    return queueFrame(FRAME_AUDIO, payload, sizeof(payload));
+  }
+
+  // The small sizes: after the counter comes where the coder stands (so a
+  // lost frame does not spoil the next one), then 4 bits for every sample.
+  memcpy(payload + 4, &coder.value, 2);
+  payload[6] = coder.index;
+
+  if (tuner.size == SIZE_SMALL) {
+    adpcmEncode(loudBuf, FRAME_SAMPLES, payload + 7, coder);
+    return queueFrame(FRAME_AUDIO_SMALL, payload, 7 + FRAME_SAMPLES / 2);
+  }
+
+  static int16_t half[FRAME_SAMPLES / 2];
+  halfRate.process(loudBuf, FRAME_SAMPLES, half);
+  adpcmEncode(half, FRAME_SAMPLES / 2, payload + 7, coder);
+  return queueFrame(FRAME_AUDIO_SMALLEST, payload, 7 + FRAME_SAMPLES / 4);
+}
+
+// The Pi's one message: which size to send. "send=auto" lets the module pick.
+void handlePiFrame(uint8_t kind, const char* text) {
+  if (kind != FRAME_SETTINGS) return;       // from a newer Pi: skipped
+
+  const char* found = strstr(text, "send=");
+  if (found == NULL) return;
+  found += 5;
+
+  for (int m = 0; m < 4; m++) {
+    size_t length = strlen(MODE_NAMES[m]);
+    char after = found[length];
+    if (strncmp(found, MODE_NAMES[m], length) == 0 && (after == 0 || after == '\n' || after == '\r')) {
+      if (tuner.mode != (SendMode)m) {
+        tuner.setMode((SendMode)m, millis());
+        logLine("Pi: sound size set to %s", MODE_NAMES[m]);
+      }
+      return;
+    }
+  }
+}
+
+// Take what the Pi has sent, without ever waiting for it.
+void readPi() {
+  if (!piConnected) return;
+
+  while (piClient.available() > 0) {
+    int b = piClient.read();
+    if (b < 0) return;
+
+    rxBuf[rxLen++] = (uint8_t)b;
+
+    // Every frame starts with 0xA5 0x5A; anything else is thrown away.
+    if ((rxLen == 1 && rxBuf[0] != 0xA5) || (rxLen == 2 && rxBuf[1] != 0x5A)) { rxLen = 0; continue; }
+    if (rxLen < FRAME_HEADER_BYTES) continue;
+
+    size_t length = rxBuf[3] | ((size_t)rxBuf[4] << 8);
+    if (length > sizeof(rxBuf) - FRAME_HEADER_BYTES - 1) { rxLen = 0; continue; }   // too long to be ours
+
+    if (rxLen == FRAME_HEADER_BYTES + length) {
+      rxBuf[rxLen] = 0;
+      handlePiFrame(rxBuf[2], (const char*)rxBuf + FRAME_HEADER_BYTES);
+      rxLen = 0;
+    }
+  }
 }
 
 void disconnectPi(const char* why) {
@@ -285,9 +391,12 @@ void connectPi() {
   piFailLogged = false;
   lastSendMs = millis();
   lastSendTryMs = 0;                         // the hello goes out at once
+  rxLen = 0;
+  tuner.start(millis());                     // the size stays; how full the old queue was is forgotten
 
-  // The first frame says who this is.
-  queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d",
+  // The first frame says who this is. "sizes" tells the Pi that this module
+  // can send smaller and reads the Pi's setting.
+  queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d\nsizes=full,small,smallest",
             HOSTNAME, FW_VERSION, BUILD_ID, SAMPLE_RATE, twoMics ? 2 : 1);
   logLine("Pi: connected to %s:%d, sending sound", PI_ADDRESS.toString().c_str(), PI_PORT);
 }
@@ -361,14 +470,31 @@ void handleAudio() {
     if (v < -32768) v = -32768;
     pcmBuf[i] = (int16_t)v;
     if (abs(v) > micPeak) micPeak = abs(v);
+
+    // The same, SMALL_GAIN times louder, for the small sizes. The Pi makes it
+    // that much quieter again, so what is stored has the same loudness.
+    int32_t loud = (int32_t)(y / (256.0f / SMALL_GAIN));
+    if (loud > 32767) loud = 32767;
+    if (loud < -32768) loud = -32768;
+    loudBuf[i] = (int16_t)loud;
   }
 
   // Every block gets the next number, also one that cannot be sent. The jump
   // in the numbers tells the Pi exactly how much sound is missing.
   uint32_t seq = audioSeq++;
   if (piConnected) {
-    if (!queueAudio(seq)) droppedFrames++;         // WiFi is 2 seconds behind: this block is lost
+    readPi();
+
+    bool dropped = !queueAudio(seq);               // the queue is full: this block is lost
+    if (dropped) droppedFrames++;
     sendQueued();
+
+    // Is the link keeping up? If not, send smaller; if it has been calm for
+    // a while, try larger again. (With a size fixed by the Pi, nothing to pick.)
+    if (piConnected && tuner.update(millis(), queuePercent(), dropped)) {
+      logLine("Sound size: %s (%s)", SIZE_NAMES[tuner.size],
+              tuner.mode == MODE_AUTO ? "picked by the module" : "set in the Pi's page");
+    }
   }
 }
 
@@ -399,6 +525,7 @@ void setup() {
     abort();
   }
 
+  setupQueue();                             // the sound queue, before WiFi takes its memory
   connectWifi();
   setupOta();
   logServer.begin();
@@ -456,10 +583,13 @@ void loop() {
     logLine("name=%s version=%s trial=%s uptime=%lus wifi_signal=%ddBm free_memory=%u pi=%s dropped=%u mics=%d mic_peak=%d",
             HOSTNAME, FW_VERSION, onTrial ? "yes" : "no", millis() / 1000, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
             piConnected ? "connected" : "no", (unsigned)droppedFrames, twoMics ? 2 : 1, micPeak);
+    logLine("sound=%s send_mode=%s queue=%u%%", SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode],
+            (unsigned)queuePercent());
     if (piConnected) {
-      queueText(FRAME_STATUS, "uptime=%lu\nwifi_signal=%d\nfree_memory=%u\nmic_peak=%d\nmics=%d\ntrial=%s\ndropped=%u",
+      queueText(FRAME_STATUS, "uptime=%lu\nwifi_signal=%d\nfree_memory=%u\nmic_peak=%d\nmics=%d\ntrial=%s\ndropped=%u\nsend=%s\nsend_mode=%s\nqueue=%u",
                 millis() / 1000, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
-                micPeak, twoMics ? 2 : 1, onTrial ? "yes" : "no", (unsigned)droppedFrames);
+                micPeak, twoMics ? 2 : 1, onTrial ? "yes" : "no", (unsigned)droppedFrames,
+                SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode], (unsigned)queuePercent());
     }
     micPeak = 0;
   }

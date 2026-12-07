@@ -121,6 +121,9 @@ class GeneralSettingsUpdate(BaseModel):
 class ModuleUpdate(BaseModel):
     name: str = Field(default="", max_length=40)
     enabled: bool = True
+    # The sound size the module is to send: auto, full, small or
+    # smallest. Left out, it stays as it is.
+    send: Literal["auto", "full", "small", "smallest"] | None = None
 
 
 def require_passphrase(
@@ -293,7 +296,8 @@ def save_module(
     service: SettingsServiceDependency,
     receiver: ReceiverServiceDependency,
 ) -> MicSettings:
-    """Give a module its room name, or switch it on or off."""
+    """Give a module its room name, switch it on or off, or choose
+    the size it sends its sound in (told to the module at once)."""
 
     settings = service.get()
     module = settings.module(module_id)
@@ -306,6 +310,9 @@ def save_module(
 
     module.name = update.name.strip()
     module.enabled = update.enabled
+
+    if update.send is not None:
+        module.send = update.send
 
     service.save(settings)
     receiver.apply_settings(settings)

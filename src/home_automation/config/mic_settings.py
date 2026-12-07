@@ -1,4 +1,5 @@
 import re
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -28,6 +29,13 @@ class MicModuleConfig(BaseModel):
 
     # When the Pi first saw this module (Asia/Kolkata).
     first_seen_at: str = ""
+
+    # The size the module sends its sound in. "auto": the module picks
+    # it by itself, smaller when its Wi-Fi link falls behind and larger
+    # again when the link is good. The others fix it. Told to the module
+    # when it connects and when this changes; only modules from
+    # firmware mic-module-3 on listen.
+    send: Literal["auto", "full", "small", "smallest"] = "auto"
 
     @field_validator("id")
     @classmethod

@@ -4,7 +4,7 @@ import socket
 import time
 from datetime import datetime
 from pathlib import Path
-from threading import Event, RLock, Thread, current_thread
+from threading import Event, Lock, RLock, Thread, current_thread
 from zoneinfo import ZoneInfo
 
 from home_automation.config.mic_settings import (
@@ -13,14 +13,15 @@ from home_automation.config.mic_settings import (
     MicSettings,
 )
 from home_automation.services.mic_protocol import (
-    FRAME_AUDIO,
+    AUDIO_KINDS,
     FRAME_HELLO,
     FRAME_STATUS,
     SAMPLE_RATE,
     SEQUENCE_MODULO,
     ProtocolError,
-    decode_audio,
+    SoundDecoder,
     decode_text,
+    encode_settings,
     read_frame,
 )
 from home_automation.services.mic_recorder import (
@@ -128,11 +129,25 @@ class _Session:
         self.frames_received = 0
         self.frames_lost = 0
 
+        # Turns whichever sound size the module sends into plain sound.
+        self.decoder = SoundDecoder()
+        # The sound size last told to the module, and a lock so two
+        # threads never write to the connection at once.
+        self.told_send: str | None = None
+        self.send_lock = Lock()
+
         self.recorder: MicRecorder | None = None
         self.recorder_error: str | None = None
         self.recorder_retry_at = 0.0
 
         self.closed = Event()
+
+    @property
+    def can_be_told(self) -> bool:
+        """A module that named its sound sizes in the hello (firmware
+        mic-module-3 on) also reads what the Pi sends it."""
+
+        return bool(self.hello.get("sizes"))
 
     def close(self) -> None:
         """Safe from any thread: makes the session's own thread stop."""
@@ -157,7 +172,9 @@ class MicReceiverService:
     Each module calls the Pi on one TCP port, says its name and then
     sends its sound without end (the frames are described in
     mic_protocol.py). The Pi never calls a module, so a module needs no
-    fixed address. For every connected module this service:
+    fixed address. The one thing the Pi sends back, on that same
+    connection, is the sound size the owner chose for the module. For
+    every connected module this service:
 
     - adds it to the list in runtime/mics.json the first time it is
       seen, switched on;
@@ -257,6 +274,13 @@ class MicReceiverService:
             if session.thread is not current_thread():
                 session.thread.join(timeout=8)
 
+        # A changed sound size goes to its module at once.
+        with self._lock:
+            connected = list(self._sessions.values())
+
+        for session in connected:
+            self._tell_send(session)
+
         # Nobody listens live to a module that is off or gone.
         for listener in self._listeners:
             module = settings.module(listener.module_id)
@@ -351,6 +375,10 @@ class MicReceiverService:
                 "enabled": module.enabled,
                 "first_seen_at": module.first_seen_at,
                 "connected": session is not None,
+                # The sound size asked for; what the module really
+                # uses is in its health ("send").
+                "send": module.send,
+                "can_be_told": session is not None and session.can_be_told,
             }
 
             if session is not None:
@@ -602,6 +630,43 @@ class MicReceiverService:
             hello.get("version", "unknown"),
         )
 
+        self._tell_send(session)
+
+    def _tell_send(self, session: _Session) -> None:
+        """
+        Tell a module the sound size the owner chose for it, if it
+        listens and has not been told this already. This is the only
+        thing the Pi ever sends to a module, and it goes over the
+        connection the module itself opened.
+        """
+
+        if not session.can_be_told or session.closed.is_set():
+            return
+
+        module = self._settings.module(session.module_id or "")
+
+        if module is None:
+            return
+
+        with session.send_lock:
+            if session.told_send == module.send:
+                return
+
+            try:
+                session.connection.sendall(encode_settings(module.send))
+            except OSError:
+                # The connection is ending; the module is told again
+                # when it calls next.
+                return
+
+            session.told_send = module.send
+
+        LOGGER.info(
+            "Microphone module %s told to send its sound: %s",
+            session.module_id,
+            module.send,
+        )
+
     def _receive(self, session: _Session) -> None:
         session.connection.settimeout(SILENCE_TIMEOUT_SECONDS)
         read_exactly = self._reader(session)
@@ -610,8 +675,9 @@ class MicReceiverService:
             kind, payload = read_frame(read_exactly)
             session.last_seen_at = _now_iso()
 
-            if kind == FRAME_AUDIO:
-                self._handle_audio(session, payload)
+            if kind in AUDIO_KINDS:
+                sequence, pcm = session.decoder.decode(kind, payload)
+                self._handle_audio(session, sequence, pcm)
             elif kind == FRAME_STATUS:
                 session.health = decode_text(payload)
                 session.health_at = session.last_seen_at
@@ -668,8 +734,12 @@ class MicReceiverService:
     # Sound
     # ------------------------------------------------------------------
 
-    def _handle_audio(self, session: _Session, payload: bytes) -> None:
-        sequence, pcm = decode_audio(payload)
+    def _handle_audio(
+        self,
+        session: _Session,
+        sequence: int,
+        pcm: bytes,
+    ) -> None:
         lost = self._frames_lost_before(session, sequence)
 
         session.frames_received += 1

@@ -16,6 +16,11 @@ Against the Pi it shows up in the module list under its name
 (esp32-mic-test unless another is given) and stays there until it is
 removed in the page.
 
+Like firmware mic-module-3 it can send its sound smaller (--size small
+or smallest) and obeys the size chosen for it in the page. Left on
+"auto" it stays at the size it was started with: it has no weak Wi-Fi
+link to tune itself by.
+
 tests/check_mics.py uses the FakeModule class from this file.
 """
 
@@ -29,17 +34,31 @@ import wave
 from pathlib import Path
 
 from home_automation.services.mic_protocol import (
+    FRAME_AUDIO,
+    FRAME_AUDIO_SMALL,
+    FRAME_AUDIO_SMALLEST,
     FRAME_HELLO,
+    FRAME_SETTINGS,
     FRAME_STATUS,
+    HEADER_BYTES,
+    MAGIC,
     SAMPLE_RATE,
     SAMPLES_PER_AUDIO_FRAME,
-    encode_audio,
+    SOUND_SIZES,
+    SoundCoder,
+    decode_text,
     encode_text,
 )
 
 
 FRAME_SECONDS = SAMPLES_PER_AUDIO_FRAME / SAMPLE_RATE
 STATUS_EVERY_SECONDS = 5
+
+KIND_OF_SIZE = {
+    "full": FRAME_AUDIO,
+    "small": FRAME_AUDIO_SMALL,
+    "smallest": FRAME_AUDIO_SMALLEST,
+}
 
 
 def tone_frames(frequency: float = 440.0, level: int = 3000):
@@ -103,12 +122,25 @@ class FakeModule:
         name: str = "esp32-mic-test",
         version: str = "fake-1",
         mics: int = 1,
+        size: str = "full",
+        listens: bool = True,
     ) -> None:
         self.host = host
         self.port = port
         self.name = name
         self.version = version
         self.mics = mics
+
+        # The sound size in use, and what the Pi said ("auto" until it
+        # says something). A module that does not listen is like the
+        # firmware before mic-module-3: it names no sizes and reads
+        # nothing.
+        self.size = size
+        self.mode = "auto"
+        self.listens = listens
+        self.told: list[str] = []
+        self._coder = SoundCoder()
+        self._received = b""
 
         self.sequence = 0
         self._socket: socket.socket | None = None
@@ -131,6 +163,10 @@ class FakeModule:
             "rate": SAMPLE_RATE,
             "mics": self.mics,
         }
+
+        if self.listens:
+            fields["sizes"] = ",".join(SOUND_SIZES)
+
         fields.update(overrides)
 
         self.send_raw(encode_text(FRAME_HELLO, fields))
@@ -146,13 +182,65 @@ class FakeModule:
                     "mic_peak": mic_peak,
                     "mics": self.mics,
                     "trial": "no",
+                    **(
+                        {"send": self.size, "send_mode": self.mode, "queue": 0}
+                        if self.listens
+                        else {}
+                    ),
                 },
             )
         )
 
     def send_audio(self, pcm: bytes) -> None:
-        self.send_raw(encode_audio(self.sequence, pcm))
+        self.take_settings()
+        self.send_raw(
+            self._coder.encode(KIND_OF_SIZE[self.size], self.sequence, pcm)
+        )
         self.sequence += 1
+
+    def take_settings(self) -> None:
+        """Read what the Pi has sent, without waiting, and obey it."""
+
+        if self._socket is None or not self.listens:
+            return
+
+        self._socket.setblocking(False)
+
+        try:
+            while True:
+                piece = self._socket.recv(4096)
+
+                if not piece:
+                    break
+
+                self._received += piece
+        except (BlockingIOError, OSError):
+            pass
+        finally:
+            self._socket.setblocking(True)
+            self._socket.settimeout(5)
+
+        while len(self._received) >= HEADER_BYTES:
+            if self._received[:2] != MAGIC:
+                self._received = b""
+                return
+
+            kind = self._received[2]
+            length = int.from_bytes(self._received[3:5], "little")
+
+            if len(self._received) < HEADER_BYTES + length:
+                return
+
+            payload = self._received[HEADER_BYTES:HEADER_BYTES + length]
+            self._received = self._received[HEADER_BYTES + length:]
+
+            if kind == FRAME_SETTINGS:
+                send = decode_text(payload).get("send", "")
+                self.told.append(send)
+                self.mode = send
+
+                if send in SOUND_SIZES:
+                    self.size = send
 
     def skip(self, frames: int) -> None:
         """
@@ -199,8 +287,11 @@ class FakeModule:
         assert self._socket is not None, "not connected"
         self._socket.settimeout(wait_seconds)
 
+        # What the Pi may have sent before hanging up is read past.
         try:
-            return self._socket.recv(1) == b""
+            while True:
+                if self._socket.recv(4096) == b"":
+                    return True
         except TimeoutError:
             return False
         except OSError:
@@ -223,6 +314,12 @@ def main() -> None:
     parser.add_argument("--name", default="esp32-mic-test")
     parser.add_argument("--wav", type=Path, help="16 kHz mono WAV to send")
     parser.add_argument(
+        "--size",
+        choices=SOUND_SIZES,
+        default="full",
+        help="the sound size to send, unless the page fixes another",
+    )
+    parser.add_argument(
         "--seconds",
         type=float,
         default=0,
@@ -231,7 +328,12 @@ def main() -> None:
     arguments = parser.parse_args()
 
     frames = wav_frames(arguments.wav) if arguments.wav else tone_frames()
-    module = FakeModule(arguments.host, arguments.port, arguments.name)
+    module = FakeModule(
+        arguments.host,
+        arguments.port,
+        arguments.name,
+        size=arguments.size,
+    )
 
     try:
         module.connect()

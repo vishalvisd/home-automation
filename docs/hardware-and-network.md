@@ -226,6 +226,20 @@ Firmware `mic-module-2` changes how the sound is sent (see
 `docs/decisions.md`, "Room microphones"). On module 2 it ended the
 loss the same day: none lost at -73 dBm, ping 24 ms while sending.
 
+**7 Dec 2026: it came back on module 2.** On `mic-module-2` module 2
+ran about 18.5 hours with next to no loss. From about 10:02 it lost 60
+to 90 % again and answered a ping in 300 ms while sending, at the same
+signal (-71 to -74 dBm). Its own count (62,347 blocks, about 17
+minutes of sound) fits that span, so nearly all of it was lost after
+10:02. Module 1, also on `mic-module-2`, lost nothing in that time but
+answered more slowly (96 ms). The Pi was calm (5 % processor). So
+sending in fewer packets is not enough for a link this weak: at the
+full size of the sound it sits at its limit, and once it falls behind
+it stays behind. What tipped it at 10:02 is not known. Switching the
+main microphone switch off for a minute and on again did not help.
+Firmware `mic-module-3` therefore sends the sound smaller when the
+link falls behind (see `docs/decisions.md`).
+
 Known hardware faults, from the trial:
 
 - Module 1 sometimes hangs on a cold start after a power cut (red light

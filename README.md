@@ -1637,6 +1637,22 @@ tests/check_visitors.py checks it on the Mac with a pretend clock.
 GET    /api/mics/visitors          devices, who is on the page now, the newest lines (limit=)
 PUT    /api/mics/visitors/{key}    {"name": "..."}; an empty name takes it away
 
+Sound sizes. A weak Wi-Fi link cannot carry a module's sound at its
+full size (32 KB a second): the module's queue fills and sound is lost.
+From firmware mic-module-3 a module can send smaller: "small" is a
+quarter (4 bits a sample, IMA ADPCM) and "smallest" an eighth (the same
+at 8000 samples a second, which sounds like a telephone call). By
+default the module picks the size itself: smaller when its queue stays
+half full, larger again after a calm stretch, with a longer wait after
+every try that fails. In the tab each module has a choice (Automatic,
+Full, Small, Smallest) and shows the size in use. The Pi tells the
+module that choice over the connection the module opened; it is the
+only thing the Pi sends to a module. The Pi turns every size back into
+plain sound as it arrives (SoundDecoder in mic_protocol.py, with the
+audioop-lts package), so storing, live listening and downloads do not
+know the difference. The choice is saved with PUT
+/api/mics/modules/{id} ("send": auto, full, small or smallest).
+
 Microphone API
 
 GET    /api/mics/passphrase           open: whether a passphrase is set

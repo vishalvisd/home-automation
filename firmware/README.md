@@ -83,6 +83,23 @@ and any change to it goes on a desk board first.
 
 Update one module, watch it for a while, then the next.
 
+### Sound sizes
+
+`sound_sizes.h`, beside the sketch, holds the two smaller sound sizes
+and the picking of a size (from `mic-module-3` on). It is plain C++
+with no Arduino in it, so `tests/check_mics.py` can compile and check
+it on the Mac. Arduino IDE builds it with the sketch by itself.
+
+The log says so whenever the size changes ("Sound size: small (picked
+by the module)") and every 5 seconds in a second line:
+
+```
+sound=small send_mode=auto queue=3%
+```
+
+`sound` is the size in use, `send_mode` what the Pi's page asked for
+(`auto` lets the module pick), `queue` how full the waiting queue is.
+
 ### The status line
 
 Every 5 seconds on the log (USB serial and `nc <address> 23`):
