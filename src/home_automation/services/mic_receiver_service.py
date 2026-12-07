@@ -21,6 +21,7 @@ from home_automation.services.mic_protocol import (
     ProtocolError,
     SoundDecoder,
     decode_text,
+    encode_command,
     encode_settings,
     read_frame,
 )
@@ -148,6 +149,12 @@ class _Session:
         mic-module-3 on) also reads what the Pi sends it."""
 
         return bool(self.hello.get("sizes"))
+
+    @property
+    def can_restart(self) -> bool:
+        """From firmware mic-module-4 on a module restarts when asked."""
+
+        return "restart" in self.hello.get("can", "").split(",")
 
     def close(self) -> None:
         """Safe from any thread: makes the session's own thread stop."""
@@ -288,6 +295,37 @@ class MicReceiverService:
             if not settings.enabled or module is None or not module.enabled:
                 self.close_live(listener)
 
+    def restart_module(self, module_id: str) -> None:
+        """
+        Ask a module to start again, as after a power cut (the Restart
+        button of the page). It joins the Wi-Fi afresh and calls again
+        a few seconds later. Raises LiveUnavailableError with the
+        reason when the module cannot be asked.
+        """
+
+        with self._lock:
+            session = self._sessions.get(module_id)
+
+        if session is None:
+            raise LiveUnavailableError(
+                "This module is not connected, so it cannot be asked."
+            )
+
+        if not session.can_restart:
+            raise LiveUnavailableError(
+                "This module's firmware cannot restart when asked."
+            )
+
+        with session.send_lock:
+            try:
+                session.connection.sendall(encode_command("restart"))
+            except OSError as error:
+                raise LiveUnavailableError(
+                    f"The module could not be reached: {error}"
+                ) from error
+
+        LOGGER.info("Microphone module %s asked to restart", module_id)
+
     def open_live(self, module_id: str) -> LiveListener:
         """
         Start passing a module's sound on to one browser. The caller
@@ -379,6 +417,7 @@ class MicReceiverService:
                 # uses is in its health ("send").
                 "send": module.send,
                 "can_be_told": session is not None and session.can_be_told,
+                "can_restart": session is not None and session.can_restart,
             }
 
             if session is not None:

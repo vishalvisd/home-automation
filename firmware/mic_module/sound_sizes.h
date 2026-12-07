@@ -226,3 +226,48 @@ struct SizeTuner {
     onProof = false;
   }
 };
+
+// ---------------------------------------------------------------------------
+// Starting again when even the smallest size does not get through
+// ---------------------------------------------------------------------------
+
+// Seen on 6 and 7 Dec 2026: a module's WiFi connection can drop into a slow
+// state it does not leave by itself, at the same signal. Joining the WiFi
+// afresh cured it both times (a reflash did that). So when the module picks
+// its own size, is at the smallest, and still falls behind for long, it
+// starts again. A start that does not help makes the wait before the next
+// one twice as long, so a link that is simply too weak does not restart the
+// module without end.
+struct RestartJudge {
+  static const uint32_t FIRST_WAIT_MS = 120000;     // behind for 2 minutes at the smallest size
+  static const uint32_t LONGEST_WAIT_MS = 3600000;  // never more often than once an hour in the end
+  static const uint32_t FORGIVE_MS = 10000;         // a calm stretch this long ends the count
+  static const uint32_t HEALTHY_MS = 600000;        // calm for 10 minutes: earlier restarts are forgotten
+
+  bool bad = false;
+  uint32_t badSince = 0;
+  uint32_t lastPressed = 0;
+
+  // How long to be behind before starting again, after this many restarts
+  // in a row that did not help.
+  static uint32_t waitFor(uint32_t restartsBefore) {
+    if (restartsBefore >= 5) return LONGEST_WAIT_MS;
+    uint32_t wait = FIRST_WAIT_MS << restartsBefore;
+    return wait > LONGEST_WAIT_MS ? LONGEST_WAIT_MS : wait;
+  }
+
+  // Called for every block of sound. "pressed": the queue is half full or
+  // a block was just lost. True when it is time to start again.
+  bool update(uint32_t now, bool automatic, SoundSize size, bool pressed, uint32_t restartsBefore) {
+    if (!automatic || size != SIZE_SMALLEST) { bad = false; return false; }
+
+    if (pressed) {
+      if (!bad) { bad = true; badSince = now; }
+      lastPressed = now;
+    } else if (bad && now - lastPressed >= FORGIVE_MS) {
+      bad = false;
+    }
+
+    return bad && now - badSince >= waitFor(restartsBefore);
+  }
+};

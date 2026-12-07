@@ -350,10 +350,17 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   size. By default the module picks the size itself from how full its
   waiting queue is. The owner can fix it per module in the tab
   (`send` in `runtime/mics.json`).
-- That choice is the one thing the Pi ever sends to a module, and only
-  over the connection the module opened (`_tell_send` in
-  `MicReceiverService`). Do not add other messages to a module, and do
+- The Pi sends a module two things only, both over the connection the
+  module opened: that choice (`_tell_send` in `MicReceiverService`)
+  and, when the owner presses Restart in the tab, the restart
+  (`restart_module`). Do not add other messages to a module, and do
   not make the Pi call one.
+- A module starts itself again only when it picks its own size, is at
+  smallest and still falls behind for 2 minutes, with a wait that
+  doubles after every restart that did not help (`RestartJudge` in
+  `sound_sizes.h`). Never with a size fixed in the page, never during
+  a firmware trial. Do not make it restart sooner or for other
+  reasons without the owner asking.
 - The Pi turns every size back into plain sound on arrival
   (`SoundDecoder`), so everything behind it is the same for all sizes.
   The small sizes travel 4 times louder and are made quieter again;

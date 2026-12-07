@@ -1377,6 +1377,53 @@ def check_sound_sizes(backend: Backend, good: str) -> None:
         shutil.rmtree(backend.storage / name, ignore_errors=True)
 
 
+def check_restart(backend: Backend, good: str) -> None:
+    """The Restart button: the Pi asks a module to start again."""
+
+    name = "esp32-mic-6new"
+    module = FakeModule("127.0.0.1", MODULE_PORT, name)
+    module.connect()
+    module.stream(tone_frames(), 0.5)
+    check("a module on the newest firmware is shown as one that can be restarted",
+          module_status(good, name).get("can_restart") is True)
+
+    code, body = call("POST", f"/api/mics/modules/{name}/restart")
+    check("without the passphrase a restart is refused", code in (401, 403), str(code))
+    module.stream(tone_frames(), 0.3)
+    check("...and nothing reaches the module", module.asked == [], str(module.asked))
+
+    code, body = call("POST", f"/api/mics/modules/{name}/restart", passphrase=good)
+    module.stream(tone_frames(), 0.3)
+    check("Restart in the page reaches the module at once",
+          code == 200 and module.asked == ["restart"], f"{code} {module.asked}")
+
+    module.close()
+    wait_until(lambda: module_status(good, name).get("connected") is False)
+    code, body = call("POST", f"/api/mics/modules/{name}/restart", passphrase=good)
+    check("a module that is not connected cannot be asked, and the page is told why",
+          code == 409, str(body))
+
+    old_name = "esp32-mic-6old"
+    old = FakeModule("127.0.0.1", MODULE_PORT, old_name)
+    old.restarts = False                      # like firmware mic-module-3
+    old.connect()
+    old.stream(tone_frames(), 0.5)
+    code, body = call("POST", f"/api/mics/modules/{old_name}/restart", passphrase=good)
+    old.stream(tone_frames(), 0.3)
+    check("a module on older firmware is not asked, and the page is told why",
+          code == 409 and old.asked == []
+          and module_status(good, old_name).get("can_restart") is False, str(body))
+    old.close()
+    wait_until(lambda: module_status(good, old_name).get("connected") is False)
+
+    code, body = call("POST", "/api/mics/modules/esp32-mic-none/restart", passphrase=good)
+    check("a module that is not on the list: 404", code == 404, str(code))
+
+    for mine in (name, old_name):
+        call("DELETE", f"/api/mics/modules/{mine}", passphrase=good)
+        shutil.rmtree(backend.storage / mine, ignore_errors=True)
+
+
 def check_firmware_sound(folder: Path) -> None:
     """
     The firmware's own sound coding and size picking, run on this
@@ -1488,6 +1535,47 @@ def check_firmware_sound(folder: Path) -> None:
     steps = tuner(blocks(0, 5, 5) + ["mode 3"] + blocks(5, 20, 5) + ["mode 1"] + blocks(20, 40, 90))
     check("picking: a size fixed by the Pi is taken at once and kept, however full the queue",
           steps == [(0.0, "full"), (4.992, "smallest"), (19.992, "full")], str(steps))
+
+    # --- starting again when nothing gets through ----------------------
+    def restart_at(lines: list[str]) -> float | None:
+        answer = subprocess.run(
+            [str(program), "restart"], input="\n".join(lines) + "\n",
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+        return int(answer[0]) / 1000 if answer else None
+
+    def state(start: float, end: float, automatic: int, size: int, pressed: int, before: int = 0) -> list[str]:
+        return [
+            f"{ms} {automatic} {size} {pressed} {before}"
+            for ms in range(int(start * 1000), int(end * 1000), 16)
+        ]
+
+    at = restart_at(state(0, 400, 1, 2, 1))
+    check("restart: at the smallest size and behind for 2 minutes, the module starts again",
+          at is not None and 119.9 <= at <= 120.2, str(at))
+
+    at = restart_at(state(0, 400, 1, 2, 1, before=1))
+    check("restart: after one restart that did not help, the next waits 4 minutes",
+          at is not None and 239.9 <= at <= 240.2, str(at))
+
+    at = restart_at(state(0, 4000, 1, 2, 1, before=7))
+    check("restart: however many did not help, never more often than once an hour",
+          at is not None and 3599.9 <= at <= 3600.2, str(at))
+
+    check("restart: at the small size it does not start again, however long it is behind",
+          restart_at(state(0, 1000, 1, 1, 1)) is None)
+    check("restart: with a size fixed in the page it never starts again by itself",
+          restart_at(state(0, 1000, 0, 2, 1)) is None)
+    check("restart: a link that keeps up at the smallest size is left alone",
+          restart_at(state(0, 1000, 1, 2, 0)) is None)
+
+    at = restart_at(state(0, 100, 1, 2, 1) + state(100, 105, 1, 2, 0) + state(105, 400, 1, 2, 1))
+    check("restart: a calm moment of 5 seconds does not start the 2 minutes anew",
+          at is not None and 119.9 <= at <= 120.2, str(at))
+
+    at = restart_at(state(0, 100, 1, 2, 1) + state(100, 115, 1, 2, 0) + state(115, 400, 1, 2, 1))
+    check("restart: a calm stretch of 15 seconds does",
+          at is not None and 234.9 <= at <= 235.2, str(at))
 
     steps = tuner(["mode 2"] + blocks(0, 5, 5) + ["mode 0"] + blocks(5, 400, 5))
     check("picking: back on automatic it goes on from the size in use and tries larger after 5 minutes",
@@ -1827,6 +1915,7 @@ def run_checks() -> None:
         check_receiving(backend, good)
         check_lost_sound(backend, good)
         check_sound_sizes(backend, good)
+        check_restart(backend, good)
         check_firmware_sound(folder)
         check_live(backend, good)
         check_download(backend, good, folder)

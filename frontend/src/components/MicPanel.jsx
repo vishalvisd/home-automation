@@ -5,6 +5,7 @@ import {
   Mic,
   Save,
   Square,
+  RotateCcw,
   Trash2,
   Volume2,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import {
   getPassphraseState,
   hasPassphrase,
   removeMicModule,
+  restartMicModule,
   saveMicModule,
   saveMicSettings,
   unlock,
@@ -369,6 +371,29 @@ export default function MicPanel({ active }) {
       send === "auto"
         ? "The module now picks its sound size by itself."
         : `Sound size set to ${send}. The module is told at once.`,
+    );
+  }
+
+  // Start a module again, as after a power cut: it joins the Wi-Fi
+  // afresh, which has cured a connection stuck in a slow state.
+  function restartModule(module) {
+    const sure = window.confirm(
+      `Restart ${module.name || module.id}? It is away for about 10 `
+        + "seconds, and that much of its sound is not recorded.",
+    );
+
+    if (!sure) {
+      return;
+    }
+
+    if (liveModule === module.id) {
+      stopLive();
+    }
+
+    act(
+      `restart-${module.id}`,
+      () => restartMicModule(module.id),
+      "Restart asked. The module is back in about 10 seconds.",
     );
   }
 
@@ -895,6 +920,8 @@ export default function MicPanel({ active }) {
                                 now {health.send || "?"}
                                 {Number(health.queue) >= 25
                                   && `, waiting queue ${health.queue}% full`}
+                                {Number(health.restarts) > 0
+                                  && `, restarted itself ${health.restarts} time(s) in a row without it helping`}
                               </span>
                             </span>
                           ) : (
@@ -986,11 +1013,24 @@ export default function MicPanel({ active }) {
                       Download
                     </button>
 
+                    {module.can_restart && (
+                      <button
+                        type="button"
+                        onClick={() => restartModule(module)}
+                        disabled={pending !== null}
+                        title="Start the module again, as after a power cut. It joins the Wi-Fi afresh; away for about 10 seconds."
+                        className="ml-auto flex items-center gap-2 rounded-xl border border-coffee/15 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50"
+                      >
+                        <RotateCcw size={15} />
+                        Restart
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => removeModule(module)}
                       disabled={pending !== null}
-                      className="ml-auto flex items-center gap-2 rounded-xl border border-coffee/15 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50"
+                      className={`${module.can_restart ? "" : "ml-auto "}flex items-center gap-2 rounded-xl border border-coffee/15 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50`}
                     >
                       <Trash2 size={15} />
                       Remove

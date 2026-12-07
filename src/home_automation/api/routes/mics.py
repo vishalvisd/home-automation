@@ -320,6 +320,38 @@ def save_module(
     return settings
 
 
+@router.post(
+    "/modules/{module_id}/restart",
+    dependencies=[PassphraseRequired],
+)
+def restart_module(
+    module_id: str,
+    service: SettingsServiceDependency,
+    receiver: ReceiverServiceDependency,
+) -> dict:
+    """
+    Ask a module to start again, as after a power cut. It is away for
+    about ten seconds. This has cured a Wi-Fi connection stuck in a
+    slow state.
+    """
+
+    if service.get().module(module_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown module: {module_id}",
+        )
+
+    try:
+        receiver.restart_module(module_id)
+    except LiveUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    return {"asked": True}
+
+
 @router.delete("/modules/{module_id}", dependencies=[PassphraseRequired])
 def remove_module(
     module_id: str,

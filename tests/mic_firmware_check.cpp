@@ -7,6 +7,8 @@
 //   smallest  the same after halving the rate: 3 bytes, then 64 bytes.
 //   tuner     lines "time_ms queue_percent dropped" or "mode N" on stdin.
 //             Out: "time_ms size" for the start and every change of size.
+//   restart   lines "time_ms automatic size pressed restarts_before" on stdin.
+//             Out: "time_ms" the first time a restart is due.
 
 #include "../firmware/mic_module/sound_sizes.h"
 
@@ -37,6 +39,24 @@ int main(int argc, char** argv) {
 
       if (tuner.update((uint32_t)now, percent, dropped != 0)) {
         printf("%lu %s\n", now, SIZE_NAMES[tuner.size]);
+      }
+    }
+
+    return 0;
+  }
+
+  if (strcmp(argv[1], "restart") == 0) {
+    RestartJudge judge;
+    char line[100];
+    unsigned long now = 0;
+    unsigned automatic = 0, size = 0, pressed = 0, before = 0;
+
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+      if (sscanf(line, "%lu %u %u %u %u", &now, &automatic, &size, &pressed, &before) != 5) continue;
+
+      if (judge.update((uint32_t)now, automatic != 0, (SoundSize)size, pressed != 0, before)) {
+        printf("%lu\n", now);
+        return 0;
       }
     }
 

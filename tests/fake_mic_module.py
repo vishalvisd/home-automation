@@ -37,6 +37,7 @@ from home_automation.services.mic_protocol import (
     FRAME_AUDIO,
     FRAME_AUDIO_SMALL,
     FRAME_AUDIO_SMALLEST,
+    FRAME_COMMAND,
     FRAME_HELLO,
     FRAME_SETTINGS,
     FRAME_STATUS,
@@ -139,6 +140,10 @@ class FakeModule:
         self.mode = "auto"
         self.listens = listens
         self.told: list[str] = []
+        # Like firmware mic-module-4: restarts when the Pi asks. What it
+        # was asked to do is only noted here.
+        self.restarts = listens
+        self.asked: list[str] = []
         self._coder = SoundCoder()
         self._received = b""
 
@@ -166,6 +171,9 @@ class FakeModule:
 
         if self.listens:
             fields["sizes"] = ",".join(SOUND_SIZES)
+
+        if self.restarts:
+            fields["can"] = "restart"
 
         fields.update(overrides)
 
@@ -233,6 +241,9 @@ class FakeModule:
 
             payload = self._received[HEADER_BYTES:HEADER_BYTES + length]
             self._received = self._received[HEADER_BYTES + length:]
+
+            if kind == FRAME_COMMAND:
+                self.asked.append(decode_text(payload).get("do", ""))
 
             if kind == FRAME_SETTINGS:
                 send = decode_text(payload).get("send", "")

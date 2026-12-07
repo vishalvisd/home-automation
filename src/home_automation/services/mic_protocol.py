@@ -3,19 +3,21 @@ How a room microphone module talks to the Pi.
 
 The module calls the Pi on one TCP port and sends its sound without
 end. Since firmware mic-module-3 the Pi may answer on that same
-connection with one kind of frame, the setting (7 Dec 2026); it still
-never calls a module. Everything travels in frames:
+connection: with the setting, and from mic-module-4 on with a command
+(7 Dec 2026). It still never calls a module. Everything travels in
+frames:
 
     2 bytes   0xA5 0x5A, the same in every frame
     1 byte    kind: 1 hello, 2 sound, 3 health, 4 small sound,
-              5 smallest sound, 16 setting (from the Pi)
+              5 smallest sound, 16 setting and 17 command (from the Pi)
     2 bytes   length of what follows, low byte first
     n bytes   the content
 
 hello   Sent once, first. Text lines "key=value": name (the module's
         hardware name), version, build, rate (always 16000), mics, and
         from mic-module-3 on "sizes" (the sound sizes it can send). A
-        module that names its sizes also reads the setting frame.
+        module that names its sizes also reads the setting frame. From
+        mic-module-4 on "can" (what it does on command: restart).
 
 sound   4 bytes: a counter, low byte first. Then the samples: signed
         16-bit, low byte first, mono, 16000 a second. The counter goes
@@ -43,11 +45,17 @@ health  Sent every few seconds. Text lines "key=value": uptime (s),
         wifi_signal (dBm), free_memory (bytes), mic_peak (0 to 32767),
         mics, trial (yes or no), and from mic-module-3 on: send (the
         size in use), send_mode (what it was told), queue (how full its
-        waiting queue is, in percent).
+        waiting queue is, in percent). From mic-module-4 on: restarts
+        (how often in a row it started itself again without it helping).
 
 setting From the Pi to the module, after its hello and whenever the
         owner changes it. Text lines "key=value": send = auto, full,
         small or smallest. With auto the module picks the size itself.
+
+command From the Pi to the module, when the owner presses Restart in
+        the page. Text lines "key=value": do = restart. The module
+        starts again as after a power cut and calls again a few seconds
+        later. Only sent to a module that named restart in "can".
 
 The firmware and tests/fake_mic_module.py speak this; MicReceiverService
 listens to it. Change all three together.
@@ -72,6 +80,7 @@ FRAME_STATUS = 3
 FRAME_AUDIO_SMALL = 4
 FRAME_AUDIO_SMALLEST = 5
 FRAME_SETTINGS = 16
+FRAME_COMMAND = 17
 
 AUDIO_KINDS = (FRAME_AUDIO, FRAME_AUDIO_SMALL, FRAME_AUDIO_SMALLEST)
 
@@ -171,6 +180,15 @@ def encode_settings(send: str) -> bytes:
         raise ValueError(f"not a sound size: {send}")
 
     return encode_text(FRAME_SETTINGS, {"send": send})
+
+
+def encode_command(do: str) -> bytes:
+    """The frame that asks a module to do something: restart."""
+
+    if do != "restart":
+        raise ValueError(f"not a command: {do}")
+
+    return encode_text(FRAME_COMMAND, {"do": do})
 
 
 # ----------------------------------------------------------------------

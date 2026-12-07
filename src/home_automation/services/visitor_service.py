@@ -675,6 +675,11 @@ class VisitorService:
                 else "Gave a wrong passphrase on the Over tab"
             )
 
+        restarted = re.fullmatch(r"/api/mics/modules/([^/]+)/restart", path)
+
+        if method == "POST" and restarted:
+            return f"Restarted the module {restarted.group(1)} (Over tab)"
+
         relay = re.fullmatch(r"/api/relays/([^/]+)/(on|off)", path)
 
         if method == "POST" and relay:

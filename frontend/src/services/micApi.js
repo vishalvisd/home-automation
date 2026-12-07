@@ -164,6 +164,18 @@ export async function saveMicModule(moduleId, { name, enabled, send }) {
 }
 
 
+// Ask a module to start again, as after a power cut. It is away for
+// about ten seconds.
+export async function restartMicModule(moduleId) {
+  const response = await fetch(`/api/mics/modules/${moduleId}/restart`, {
+    method: "POST",
+    headers: guardHeaders(),
+  });
+
+  return handleResponse(response);
+}
+
+
 export async function removeMicModule(moduleId) {
   const response = await fetch(`/api/mics/modules/${moduleId}`, {
     method: "DELETE",

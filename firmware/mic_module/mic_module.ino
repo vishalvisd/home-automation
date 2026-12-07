@@ -16,8 +16,12 @@
 //      On a weak link the sound is sent smaller: a quarter or an eighth of
 //      its size (sound_sizes.h). The module picks the size by itself, or
 //      the owner fixes it in the Pi's page; the Pi then says so over this
-//      same connection. That is the only thing the module ever reads from
-//      the Pi.
+//      same connection. The Pi can also ask for a restart that way (the
+//      Restart button of the page). Those two are all the module ever
+//      reads from the Pi.
+//      If even the smallest size does not get through for 2 minutes, the
+//      module starts again by itself: joining the WiFi afresh has cured a
+//      connection stuck in a slow state.
 //
 // The module calls the Pi; nothing calls the module for sound. So a module
 // needs no fixed address on the router. How the sound is packed is written in
@@ -54,7 +58,7 @@
 #include "sound_sizes.h"
 
 // ---- change this text on every upload, so the log proves the new code is running ----
-#define FW_VERSION "mic-module-3"
+#define FW_VERSION "mic-module-4"
 
 // ---- where the sound goes: the Pi. The Pi has these same two values in
 //      src/home_automation/config/application.py. Change both together. ----
@@ -88,6 +92,7 @@ char HOSTNAME[24] = "esp32-mic";            // becomes esp32-mic-xxxx in setup()
 #define FRAME_AUDIO_SMALL    4               // a quarter of the size
 #define FRAME_AUDIO_SMALLEST 5               // an eighth
 #define FRAME_SETTINGS 16                    // from the Pi: which size to send
+#define FRAME_COMMAND  17                    // from the Pi: "do=restart"
 #define FRAME_HEADER_BYTES 5                // 0xA5 0x5A, kind, length (2 bytes, low byte first)
 #define AUDIO_FRAME_BYTES (FRAME_HEADER_BYTES + 4 + FRAME_SAMPLES * 2)
 
@@ -139,6 +144,15 @@ static int16_t pcmBuf[FRAME_SAMPLES];
 static int16_t loudBuf[FRAME_SAMPLES];      // the same sound SMALL_GAIN times louder, for the small sizes
 
 SizeTuner tuner;                            // which size to send, and when to change it
+RestartJudge restartJudge;                  // when to start again because nothing gets through
+unsigned long healthySince = 0;             // since when the link has kept up
+
+// How many times in a row the module started itself again without it
+// helping. Kept in the one piece of memory that survives a restart (not a
+// power cut, after which it holds anything, hence the mark).
+RTC_NOINIT_ATTR uint32_t keptMark;
+RTC_NOINIT_ATTR uint32_t keptRestartsInARow;
+#define KEPT_MARK 0x4D494334
 AdpcmState coder;                           // where the 4-bit coder stands
 HalfRate halfRate;                          // 16000 to 8000 samples a second
 static uint8_t rxBuf[69];                   // one frame from the Pi (5 + 63 bytes, and an end mark)
@@ -312,8 +326,33 @@ bool queueAudio(uint32_t seq) {
   return queueFrame(FRAME_AUDIO_SMALLEST, payload, 7 + FRAME_SAMPLES / 4);
 }
 
-// The Pi's one message: which size to send. "send=auto" lets the module pick.
+uint32_t restartsInARow() {
+  if (keptMark != KEPT_MARK) { keptMark = KEPT_MARK; keptRestartsInARow = 0; }
+  return keptRestartsInARow;
+}
+
+// Start the module again, as after a power cut. It joins the WiFi afresh,
+// which has cured a connection stuck in a slow state. About 5 to 10 seconds
+// of sound are lost, and what waits in the queue.
+void restartModule(const char* why) {
+  logLine("Restarting: %s", why);
+  delay(300);                               // let the line go out
+  ESP.restart();
+}
+
+// The Pi's two messages: which size to send ("send=auto" lets the module
+// pick), and the Restart button of the page ("do=restart").
 void handlePiFrame(uint8_t kind, const char* text) {
+  if (kind == FRAME_COMMAND) {
+    if (strstr(text, "do=restart") == NULL) return;
+    if (onTrial) {                          // a start now would count against the new firmware
+      logLine("Pi: restart asked, but this firmware is still on trial; not now");
+      return;
+    }
+    restartModule("asked for in the Pi's page");
+    return;
+  }
+
   if (kind != FRAME_SETTINGS) return;       // from a newer Pi: skipped
 
   const char* found = strstr(text, "send=");
@@ -396,8 +435,10 @@ void connectPi() {
 
   // The first frame says who this is. "sizes" tells the Pi that this module
   // can send smaller and reads the Pi's setting.
-  queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d\nsizes=full,small,smallest",
+  // "can" tells it what else this module does when the Pi asks.
+  queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d\nsizes=full,small,smallest\ncan=restart",
             HOSTNAME, FW_VERSION, BUILD_ID, SAMPLE_RATE, twoMics ? 2 : 1);
+  healthySince = millis();
   logLine("Pi: connected to %s:%d, sending sound", PI_ADDRESS.toString().c_str(), PI_PORT);
 }
 
@@ -495,6 +536,19 @@ void handleAudio() {
       logLine("Sound size: %s (%s)", SIZE_NAMES[tuner.size],
               tuner.mode == MODE_AUTO ? "picked by the module" : "set in the Pi's page");
     }
+
+    // Even the smallest size does not get through, for long: start again.
+    // Only when the module picks its own size, and never during a trial.
+    bool pressed = dropped || queuePercent() >= SizeTuner::BEHIND_PERCENT;
+    if (pressed) healthySince = millis();
+    if (restartsInARow() > 0 && millis() - healthySince >= RestartJudge::HEALTHY_MS) {
+      keptRestartsInARow = 0;               // the link has kept up for 10 minutes
+    }
+    if (piConnected && !onTrial
+        && restartJudge.update(millis(), tuner.mode == MODE_AUTO, tuner.size, pressed, restartsInARow())) {
+      keptRestartsInARow++;
+      restartModule("the sound does not get through even at the smallest size");
+    }
   }
 }
 
@@ -583,13 +637,14 @@ void loop() {
     logLine("name=%s version=%s trial=%s uptime=%lus wifi_signal=%ddBm free_memory=%u pi=%s dropped=%u mics=%d mic_peak=%d",
             HOSTNAME, FW_VERSION, onTrial ? "yes" : "no", millis() / 1000, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
             piConnected ? "connected" : "no", (unsigned)droppedFrames, twoMics ? 2 : 1, micPeak);
-    logLine("sound=%s send_mode=%s queue=%u%%", SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode],
-            (unsigned)queuePercent());
+    logLine("sound=%s send_mode=%s queue=%u%% restarts=%u", SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode],
+            (unsigned)queuePercent(), (unsigned)restartsInARow());
     if (piConnected) {
-      queueText(FRAME_STATUS, "uptime=%lu\nwifi_signal=%d\nfree_memory=%u\nmic_peak=%d\nmics=%d\ntrial=%s\ndropped=%u\nsend=%s\nsend_mode=%s\nqueue=%u",
+      queueText(FRAME_STATUS, "uptime=%lu\nwifi_signal=%d\nfree_memory=%u\nmic_peak=%d\nmics=%d\ntrial=%s\ndropped=%u\nsend=%s\nsend_mode=%s\nqueue=%u\nrestarts=%u",
                 millis() / 1000, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
                 micPeak, twoMics ? 2 : 1, onTrial ? "yes" : "no", (unsigned)droppedFrames,
-                SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode], (unsigned)queuePercent());
+                SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode], (unsigned)queuePercent(),
+                (unsigned)restartsInARow());
     }
     micPeak = 0;
   }

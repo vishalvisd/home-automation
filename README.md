@@ -1653,6 +1653,16 @@ audioop-lts package), so storing, live listening and downloads do not
 know the difference. The choice is saved with PUT
 /api/mics/modules/{id} ("send": auto, full, small or smallest).
 
+Restart. A module's Wi-Fi connection can drop into a slow state it does
+not leave by itself; joining the Wi-Fi afresh has cured it. From
+firmware mic-module-4 a module therefore starts itself again when it
+picks its own size, is at smallest and still falls behind for 2
+minutes; a restart that did not help doubles the wait before the next,
+up to an hour. Each module also has a Restart button in the tab: POST
+/api/mics/modules/{id}/restart sends the module the command over its
+own connection (409 when it is not connected or its firmware is
+older). A restart costs about 5 to 10 seconds of sound.
+
 Microphone API
 
 GET    /api/mics/passphrase           open: whether a passphrase is set

@@ -472,6 +472,32 @@ loss.
 If even smallest does not get through a link, only a better link
 helps: a board with an outside antenna, or a nearer access point.
 
+### Restarting a module (7 Dec 2026)
+
+After `mic-module-3` was flashed, module 2 was clean at the full size
+at once, as after the reflash the day before, while switching the main
+microphone switch off and on had not helped. A reflash restarts the
+module and it joins the Wi-Fi afresh; the main switch does not. So the
+bad state sits in the Wi-Fi connection between the module and its
+access point: after some disturbance it drops into a slow state and
+does not leave it by itself, at the same signal. What exactly gets
+stuck is not known.
+
+| Decision | Reason |
+|---|---|
+| A module starts itself again when it picks its own size, is at smallest, and still falls behind for 2 minutes. Firmware `mic-module-4` | Owner's requirement: only after the smallest size has not fixed it. A restart is what cured the stuck connection twice |
+| A restart that does not help doubles the wait before the next: 4, 8, 16, 32 minutes, then once an hour. Ten calm minutes forget the earlier ones | A link that is simply too weak must not restart the module without end |
+| Never by itself when the size is fixed in the page, and never while a new firmware is on trial | A fixed size is the owner's own choice, and a start during the trial would count against the new firmware |
+| Each module has a Restart button in the "Over" tab, which asks first | Owner's requirement, to do the same by hand |
+| The Pi therefore sends a module a second thing, the restart, again over the connection the module opened | As for the sound size: the module still calls the Pi and has no address |
+| A restart costs the sound of about 5 to 10 seconds (an estimate until measured), and whatever waited in the module's queue | The module starts, joins the Wi-Fi and calls the Pi again |
+
+The count of restarts in a row is kept in the one piece of the
+module's memory that survives a restart, not in its flash. Checked on
+the Mac with made-up queues (`tests/check_mics.py`, 226 checks) and the
+button was tried in a browser against a stand-in module. `mic-module-4`
+compiles. Not yet run on a real module.
+
 ## Next round of changes (agreed 6 Dec 2026)
 
 The owner's list of 6 Dec 2026. All of it is built (see below the
