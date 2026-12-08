@@ -9,6 +9,8 @@
 //             Out: "time_ms size" for the start and every change of size.
 //   restart   lines "time_ms automatic size pressed restarts_before" on stdin.
 //             Out: "time_ms" the first time a restart is due.
+//   power     lines "mode signal" on stdin (mode 0 auto, 1 full, 2 low).
+//             Out: one word a line, "low" or "full": the power after it.
 
 #include "../firmware/mic_module/sound_sizes.h"
 
@@ -40,6 +42,22 @@ int main(int argc, char** argv) {
       if (tuner.update((uint32_t)now, percent, dropped != 0)) {
         printf("%lu %s\n", now, SIZE_NAMES[tuner.size]);
       }
+    }
+
+    return 0;
+  }
+
+  if (strcmp(argv[1], "power") == 0) {
+    PowerJudge judge;
+    char line[100];
+    unsigned mode = 0;
+    int signal = 0;
+
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+      if (sscanf(line, "%u %d", &mode, &signal) != 2) continue;
+      judge.mode = (PowerMode)mode;
+      judge.update(signal);
+      printf("%s\n", judge.low ? "low" : "full");
     }
 
     return 0;

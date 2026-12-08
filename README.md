@@ -1663,6 +1663,15 @@ up to an hour. Each module also has a Restart button in the tab: POST
 own connection (409 when it is not connected or its firmware is
 older). A restart costs about 5 to 10 seconds of sound.
 
+Sending power. A module right beside its access point does not need
+its full sending power, and the strong bursts of its own radio can be
+heard as a buzz in its microphone. From firmware mic-module-5 each
+module has a "Sending power" choice in the tab: Automatic (low from
+-40 dBm up, full again below -55), Full or Low (obeyed only from
+-55 dBm up). After a restart a module always begins at full. The
+choice is saved with PUT /api/mics/modules/{id} ("power": auto, full
+or low) and travels to the module with its sound size.
+
 Microphone API
 
 GET    /api/mics/passphrase           open: whether a passphrase is set

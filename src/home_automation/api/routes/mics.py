@@ -124,6 +124,9 @@ class ModuleUpdate(BaseModel):
     # The sound size the module is to send: auto, full, small or
     # smallest. Left out, it stays as it is.
     send: Literal["auto", "full", "small", "smallest"] | None = None
+    # The module's sending power: auto, full or low. Left out, it
+    # stays as it is.
+    power: Literal["auto", "full", "low"] | None = None
 
 
 def require_passphrase(
@@ -313,6 +316,9 @@ def save_module(
 
     if update.send is not None:
         module.send = update.send
+
+    if update.power is not None:
+        module.power = update.power
 
     service.save(settings)
     receiver.apply_settings(settings)

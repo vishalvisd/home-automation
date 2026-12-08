@@ -186,6 +186,12 @@ microphone pins touched 5 V lines of a neighbouring board; it read
 level 0, then came back. Treat that microphone as suspect. An INMP441
 board is ordered as a replacement (same wiring, 3.3 V only).
 
+A fourth module, `esp32-mic-f368`, runs since 8 Dec 2026 inside a
+router's case, where its signal is -13 to -22 dBm. It cannot be placed
+elsewhere. Nothing is lost on the way; the owner hears the room well
+and a steady buzz with it. `esp32-mic-b450` has not been connected
+since 7 Dec.
+
 Wiring, the same on every module: microphone VDD to 3V3, GND to GND,
 SCK to GPIO 14, WS to GPIO 15, SD to GPIO 32 (and L/R to GND on the
 one-microphone board). The blue LED on GPIO 2 is steady when Wi-Fi is

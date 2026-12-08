@@ -94,7 +94,7 @@ The log says so whenever the size changes ("Sound size: small (picked
 by the module)") and every 5 seconds in a second line:
 
 ```
-sound=small send_mode=auto queue=3% restarts=0
+sound=small send_mode=auto queue=3% restarts=0 power=full power_mode=auto
 ```
 
 `sound` is the size in use, `send_mode` what the Pi's page asked for
@@ -103,7 +103,9 @@ sound=small send_mode=auto queue=3% restarts=0
 started itself again without it helping: it does that when even the
 smallest size does not get through for 2 minutes. The log says
 "Restarting: ..." with the reason just before it happens, also for the
-Restart button of the Pi's page.
+Restart button of the Pi's page. `power` (from `mic-module-5` on) is
+the sending power in use, full or low, and `power_mode` what the Pi's
+page asked for; low is only used with a strong signal.
 
 ### The status line
 

@@ -125,6 +125,7 @@ class FakeModule:
         mics: int = 1,
         size: str = "full",
         listens: bool = True,
+        signal: int = -61,
     ) -> None:
         self.host = host
         self.port = port
@@ -144,6 +145,12 @@ class FakeModule:
         # was asked to do is only noted here.
         self.restarts = listens
         self.asked: list[str] = []
+        # Like firmware mic-module-5: the sending power, by the signal
+        # or as told. "signal" is what this stand-in says it hears.
+        self.sets_power = listens
+        self.signal = signal
+        self.power_mode = "auto"
+        self.told_power: list[str | None] = []
         self._coder = SoundCoder()
         self._received = b""
 
@@ -172,8 +179,14 @@ class FakeModule:
         if self.listens:
             fields["sizes"] = ",".join(SOUND_SIZES)
 
-        if self.restarts:
-            fields["can"] = "restart"
+        can = [
+            what
+            for what, able in (("restart", self.restarts), ("power", self.sets_power))
+            if able
+        ]
+
+        if can:
+            fields["can"] = ",".join(can)
 
         fields.update(overrides)
 
@@ -185,7 +198,7 @@ class FakeModule:
                 FRAME_STATUS,
                 {
                     "uptime": int(time.monotonic() - self._started),
-                    "wifi_signal": -61,
+                    "wifi_signal": self.signal,
                     "free_memory": 215000,
                     "mic_peak": mic_peak,
                     "mics": self.mics,
@@ -193,6 +206,11 @@ class FakeModule:
                     **(
                         {"send": self.size, "send_mode": self.mode, "queue": 0}
                         if self.listens
+                        else {}
+                    ),
+                    **(
+                        {"power": self.power, "power_mode": self.power_mode}
+                        if self.sets_power
                         else {}
                     ),
                 },
@@ -205,6 +223,18 @@ class FakeModule:
             self._coder.encode(KIND_OF_SIZE[self.size], self.sequence, pcm)
         )
         self.sequence += 1
+
+    @property
+    def power(self) -> str:
+        """Low only with a strong signal, as the firmware decides it."""
+
+        if self.power_mode == "auto":
+            return "low" if self.signal >= -40 else "full"
+
+        if self.power_mode == "low":
+            return "low" if self.signal >= -55 else "full"
+
+        return "full"
 
     def take_settings(self) -> None:
         """Read what the Pi has sent, without waiting, and obey it."""
@@ -246,9 +276,14 @@ class FakeModule:
                 self.asked.append(decode_text(payload).get("do", ""))
 
             if kind == FRAME_SETTINGS:
-                send = decode_text(payload).get("send", "")
+                fields = decode_text(payload)
+                send = fields.get("send", "")
                 self.told.append(send)
                 self.mode = send
+                self.told_power.append(fields.get("power"))
+
+                if self.sets_power and fields.get("power"):
+                    self.power_mode = fields["power"]
 
                 if send in SOUND_SIZES:
                     self.size = send
@@ -331,6 +366,12 @@ def main() -> None:
         help="the sound size to send, unless the page fixes another",
     )
     parser.add_argument(
+        "--signal",
+        type=int,
+        default=-61,
+        help="the Wi-Fi signal it says it hears, in dBm",
+    )
+    parser.add_argument(
         "--seconds",
         type=float,
         default=0,
@@ -344,6 +385,7 @@ def main() -> None:
         arguments.port,
         arguments.name,
         size=arguments.size,
+        signal=arguments.signal,
     )
 
     try:

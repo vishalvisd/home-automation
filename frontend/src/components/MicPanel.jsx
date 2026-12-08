@@ -374,6 +374,24 @@ export default function MicPanel({ active }) {
     );
   }
 
+  // How strongly a module's radio sends. Low is for a module right
+  // beside its access point; the module obeys it only while its signal
+  // is strong enough.
+  function choosePower(module, power) {
+    act(
+      `power-${module.id}`,
+      () =>
+        saveMicModule(module.id, {
+          name: module.name,
+          enabled: module.enabled,
+          power,
+        }),
+      power === "auto"
+        ? "The module now picks its sending power by its signal."
+        : `Sending power set to ${power}. The module is told at once.`,
+    );
+  }
+
   // Start a module again, as after a power cut: it joins the Wi-Fi
   // afresh, which has cured a connection stuck in a slow state.
   function restartModule(module) {
@@ -928,6 +946,36 @@ export default function MicPanel({ active }) {
                             "full (this firmware cannot send smaller)"
                           )}
                         </dd>
+
+                        {module.can_set_power && (
+                          <>
+                            <dt className="text-slate-500">Sending power</dt>
+                            <dd className="text-slate-900">
+                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <select
+                                  value={module.power || "auto"}
+                                  onChange={(event) =>
+                                    choosePower(module, event.target.value)
+                                  }
+                                  disabled={pending !== null}
+                                  aria-label="Sending power"
+                                  title="A module right beside its access point does not need full power, and its strong radio bursts can be heard as a buzz in the microphone. Low is obeyed only while the signal is strong enough."
+                                  className="rounded-lg border border-coffee/30 bg-ivory px-2 py-1 text-sm"
+                                >
+                                  <option value="auto">Automatic</option>
+                                  <option value="full">Full</option>
+                                  <option value="low">Low</option>
+                                </select>
+
+                                <span className="text-slate-600">
+                                  now {health.power || "?"}
+                                  {module.power === "low" && health.power === "full"
+                                    && " (the signal is too weak for low)"}
+                                </span>
+                              </span>
+                            </dd>
+                          </>
+                        )}
                       </>
                     ) : (
                       <>

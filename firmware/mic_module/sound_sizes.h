@@ -271,3 +271,40 @@ struct RestartJudge {
     return bad && now - badSince >= waitFor(restartsBefore);
   }
 };
+
+// ---------------------------------------------------------------------------
+// How strongly the module sends
+// ---------------------------------------------------------------------------
+
+// A module right beside its access point does not need its full sending
+// power, and the strong bursts of its own radio can be heard as a buzz in
+// the microphone a few centimetres away. So with a very strong signal the
+// module sends at low power. A weak link keeps the full power: it needs it.
+// After a restart the power is always full, so a module cannot shut itself
+// out.
+enum PowerMode : uint8_t { POWER_AUTO = 0, POWER_FULL = 1, POWER_LOW = 2 };
+
+static const char* const POWER_MODE_NAMES[] = { "auto", "full", "low" };
+
+struct PowerJudge {
+  static const int AUTO_LOW_AT = -40;     // on its own: low from this signal (dBm) up
+  static const int AUTO_FULL_AT = -55;    // ... and full again below this
+  static const int TOLD_LOW_AT = -55;     // told "low": obeyed from this signal up
+  static const int TOLD_FULL_AT = -60;    // ... and full again below this, whatever was told
+
+  PowerMode mode = POWER_AUTO;
+  bool low = false;
+
+  // "signal" is what the module hears of its access point, in dBm (-30 is
+  // very strong, -75 weak). True when the power has to be changed.
+  bool update(int signal) {
+    bool wanted = false;
+
+    if (mode == POWER_AUTO) wanted = low ? signal >= AUTO_FULL_AT : signal >= AUTO_LOW_AT;
+    if (mode == POWER_LOW) wanted = low ? signal >= TOLD_FULL_AT : signal >= TOLD_LOW_AT;
+
+    if (wanted == low) return false;
+    low = wanted;
+    return true;
+  }
+};

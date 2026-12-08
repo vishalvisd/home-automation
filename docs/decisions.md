@@ -492,6 +492,21 @@ stuck is not known.
 | The Pi therefore sends a module a second thing, the restart, again over the connection the module opened | As for the sound size: the module still calls the Pi and has no address |
 | A restart costs the sound of about 5 to 10 seconds (an estimate until measured), and whatever waited in the module's queue | The module starts, joins the Wi-Fi and calls the Pi again |
 
+### Sending power (8 Dec 2026)
+
+A fourth module, `esp32-mic-f368`, sits inside a router, at -13 to
+-22 dBm. It hears the room well, with a steady buzz. The owner will not
+open the router again to solder a filter on the microphone's power.
+
+| Decision | Reason |
+|---|---|
+| A module can send at low power (8.5 dBm instead of 19.5). Firmware `mic-module-5` | The strong bursts of the module's own radio, a few centimetres from the microphone, are the likely source of the buzz, and lower power is the one cure that needs no soldering. Whether it removes the buzz is not known until it is heard |
+| Each module has a "Sending power" choice in the tab: Automatic, Full, Low. The tab shows the power in use | Owner's choice of the page over a value fixed in the code: one firmware stays good for every module, and he can switch while listening |
+| On Automatic a module sends low from -40 dBm up and full again below -55 dBm. Only the module in the router is that near | The modules at -70 dBm need all their power |
+| Told Low, a module obeys only from -55 dBm up and goes back to full below -60 dBm. After a restart it always begins at full, and never changes during a firmware trial | A module must not be able to shut itself out |
+| The choice travels in the message that already carries the sound size | The Pi still sends a module two things only: its settings and the restart |
+| The signal is looked at every 5 seconds, with the status line | The radio measures it anyway; it costs nothing |
+
 The count of restarts in a row is kept in the one piece of the
 module's memory that survives a restart, not in its flash. Checked on
 the Mac with made-up queues (`tests/check_mics.py`, 226 checks) and the

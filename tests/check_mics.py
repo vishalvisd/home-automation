@@ -1406,6 +1406,7 @@ def check_restart(backend: Backend, good: str) -> None:
     old_name = "esp32-mic-6old"
     old = FakeModule("127.0.0.1", MODULE_PORT, old_name)
     old.restarts = False                      # like firmware mic-module-3
+    old.sets_power = False
     old.connect()
     old.stream(tone_frames(), 0.5)
     code, body = call("POST", f"/api/mics/modules/{old_name}/restart", passphrase=good)
@@ -1418,6 +1419,79 @@ def check_restart(backend: Backend, good: str) -> None:
 
     code, body = call("POST", "/api/mics/modules/esp32-mic-none/restart", passphrase=good)
     check("a module that is not on the list: 404", code == 404, str(code))
+
+    for mine in (name, old_name):
+        call("DELETE", f"/api/mics/modules/{mine}", passphrase=good)
+        shutil.rmtree(backend.storage / mine, ignore_errors=True)
+
+
+def check_power(backend: Backend, good: str) -> None:
+    """The sending power choice travels to the module with the sound size."""
+
+    name = "esp32-mic-7near"
+    near = FakeModule("127.0.0.1", MODULE_PORT, name, signal=-22)
+    near.connect()
+    near.stream(tone_frames(), 0.5)
+    near.send_status()
+    near.stream(tone_frames(), 0.3)
+
+    status = module_status(good, name)
+    check("a module on the newest firmware is told its sending power with its sound size",
+          near.told == ["auto"] and near.told_power == ["auto"], f"{near.told} {near.told_power}")
+    check("the page is told the power asked for, the power in use, and that it can be set",
+          status.get("power") == "auto" and status.get("can_set_power") is True
+          and status.get("health", {}).get("power") == "low", str(status.get("health")))
+
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "", "enabled": True, "power": "full"},
+    )
+    near.stream(tone_frames(), 0.5)
+    near.send_status()
+    near.stream(tone_frames(), 0.3)
+    status = module_status(good, name)
+    check("a power chosen in the page reaches the module at once, and the sound size stays",
+          code == 200 and near.told_power == ["auto", "full"] and near.told == ["auto", "auto"]
+          and status.get("power") == "full" and status.get("send") == "auto"
+          and status.get("health", {}).get("power") == "full", f"{near.told_power} {status.get('health')}")
+
+    saved = json.loads(backend.settings_file.read_text(encoding="utf-8"))
+    check("the choice is kept in runtime/mics.json",
+          next(m for m in saved["modules"] if m["id"] == name)["power"] == "full")
+
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "Router", "enabled": True},
+    )
+    near.stream(tone_frames(), 0.3)
+    check("saving a room name leaves the power alone, and nothing is sent again",
+          code == 200 and near.told_power == ["auto", "full"]
+          and module_status(good, name).get("power") == "full")
+
+    code, body = call(
+        "PUT", f"/api/mics/modules/{name}", passphrase=good,
+        body={"name": "Router", "enabled": True, "power": "medium"},
+    )
+    check("a power that does not exist is refused", code == 422, str(code))
+    near.close()
+    wait_until(lambda: module_status(good, name).get("connected") is False)
+
+    old_name = "esp32-mic-7old"
+    old = FakeModule("127.0.0.1", MODULE_PORT, old_name)
+    old.sets_power = False                     # like firmware mic-module-4
+    old.connect()
+    old.stream(tone_frames(), 0.5)
+    call(
+        "PUT", f"/api/mics/modules/{old_name}", passphrase=good,
+        body={"name": "", "enabled": True, "power": "low"},
+    )
+    old.stream(tone_frames(), 0.5)
+    check("a module on older firmware is told its sound size only, never a power",
+          old.told == ["auto"] and old.told_power == [None]
+          and module_status(good, old_name).get("can_set_power") is False,
+          f"{old.told} {old.told_power}")
+    old.close()
+    wait_until(lambda: module_status(good, old_name).get("connected") is False)
 
     for mine in (name, old_name):
         call("DELETE", f"/api/mics/modules/{mine}", passphrase=good)
@@ -1576,6 +1650,27 @@ def check_firmware_sound(folder: Path) -> None:
     at = restart_at(state(0, 100, 1, 2, 1) + state(100, 115, 1, 2, 0) + state(115, 400, 1, 2, 1))
     check("restart: a calm stretch of 15 seconds does",
           at is not None and 234.9 <= at <= 235.2, str(at))
+
+    # --- how strongly it sends ------------------------------------------
+    def power(lines: list[str]) -> list[str]:
+        return subprocess.run(
+            [str(program), "power"], input="\n".join(lines) + "\n",
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+
+    check("power: on its own, a module beside its access point sends low, a distant one full",
+          power(["0 -22"]) == ["low"] and power(["0 -70"]) == ["full"] and power(["0 -45"]) == ["full"])
+    check("power: once low it stays low down to -55 dBm, then goes back to full, and stays full up to -40",
+          power(["0 -22", "0 -50", "0 -55", "0 -56", "0 -45", "0 -40"])
+          == ["low", "low", "low", "full", "full", "low"])
+    check("power: told full, it sends full however strong the signal",
+          power(["1 -15", "1 -22"]) == ["full", "full"])
+    check("power: told low, it obeys with a fair signal",
+          power(["2 -50", "2 -58"]) == ["low", "low"])
+    check("power: told low on a weak link, it keeps the full power it needs",
+          power(["2 -70", "2 -56"]) == ["full", "full"])
+    check("power: told low, a link that turns weak gets its full power back",
+          power(["2 -50", "2 -61", "2 -58", "2 -55"]) == ["low", "full", "full", "low"])
 
     steps = tuner(["mode 2"] + blocks(0, 5, 5) + ["mode 0"] + blocks(5, 400, 5))
     check("picking: back on automatic it goes on from the size in use and tries larger after 5 minutes",
@@ -1916,6 +2011,7 @@ def run_checks() -> None:
         check_lost_sound(backend, good)
         check_sound_sizes(backend, good)
         check_restart(backend, good)
+        check_power(backend, good)
         check_firmware_sound(folder)
         check_live(backend, good)
         check_download(backend, good, folder)

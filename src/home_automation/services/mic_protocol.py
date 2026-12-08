@@ -17,7 +17,8 @@ hello   Sent once, first. Text lines "key=value": name (the module's
         hardware name), version, build, rate (always 16000), mics, and
         from mic-module-3 on "sizes" (the sound sizes it can send). A
         module that names its sizes also reads the setting frame. From
-        mic-module-4 on "can" (what it does on command: restart).
+        mic-module-4 on "can" (what else it does when asked: restart,
+        and from mic-module-5 on power).
 
 sound   4 bytes: a counter, low byte first. Then the samples: signed
         16-bit, low byte first, mono, 16000 a second. The counter goes
@@ -47,10 +48,17 @@ health  Sent every few seconds. Text lines "key=value": uptime (s),
         size in use), send_mode (what it was told), queue (how full its
         waiting queue is, in percent). From mic-module-4 on: restarts
         (how often in a row it started itself again without it helping).
+        From mic-module-5 on: power (full or low, the sending power in
+        use) and power_mode (what it was told).
 
 setting From the Pi to the module, after its hello and whenever the
         owner changes it. Text lines "key=value": send = auto, full,
         small or smallest. With auto the module picks the size itself.
+        For a module that named power in "can" also: power = auto, full
+        or low, its sending power. With auto the module sends at low
+        power while its signal is very strong, as right beside its
+        access point. Told low, it obeys only while the signal is
+        strong enough; after a restart it always begins at full.
 
 command From the Pi to the module, when the owner presses Restart in
         the page. Text lines "key=value": do = restart. The module
@@ -87,6 +95,9 @@ AUDIO_KINDS = (FRAME_AUDIO, FRAME_AUDIO_SMALL, FRAME_AUDIO_SMALLEST)
 # The sizes a module can send its sound in, and what it can be told.
 SOUND_SIZES = ("full", "small", "smallest")
 SEND_CHOICES = ("auto", *SOUND_SIZES)
+
+# What a module can be told about its sending power.
+POWER_CHOICES = ("auto", "full", "low")
 
 # How much louder the module makes the sound before coding it small.
 SMALL_GAIN = 4
@@ -173,13 +184,22 @@ def read_frame(read_exactly: Callable[[int], bytes]) -> tuple[int, bytes]:
     return kind, read_exactly(length) if length else b""
 
 
-def encode_settings(send: str) -> bytes:
-    """The frame that tells a module which sound size to send."""
+def encode_settings(send: str, power: str | None = None) -> bytes:
+    """The frame that tells a module which sound size to send and,
+    for a module that understands it, at which sending power."""
 
     if send not in SEND_CHOICES:
         raise ValueError(f"not a sound size: {send}")
 
-    return encode_text(FRAME_SETTINGS, {"send": send})
+    fields = {"send": send}
+
+    if power is not None:
+        if power not in POWER_CHOICES:
+            raise ValueError(f"not a sending power: {power}")
+
+        fields["power"] = power
+
+    return encode_text(FRAME_SETTINGS, fields)
 
 
 def encode_command(do: str) -> bytes:

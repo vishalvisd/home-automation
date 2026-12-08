@@ -22,6 +22,8 @@
 //      If even the smallest size does not get through for 2 minutes, the
 //      module starts again by itself: joining the WiFi afresh has cured a
 //      connection stuck in a slow state.
+//      A module right beside its access point sends at low power, by itself
+//      or as chosen in the Pi's page (the choice comes with the sound size).
 //
 // The module calls the Pi; nothing calls the module for sound. So a module
 // needs no fixed address on the router. How the sound is packed is written in
@@ -58,7 +60,7 @@
 #include "sound_sizes.h"
 
 // ---- change this text on every upload, so the log proves the new code is running ----
-#define FW_VERSION "mic-module-4"
+#define FW_VERSION "mic-module-5"
 
 // ---- where the sound goes: the Pi. The Pi has these same two values in
 //      src/home_automation/config/application.py. Change both together. ----
@@ -145,6 +147,7 @@ static int16_t loudBuf[FRAME_SAMPLES];      // the same sound SMALL_GAIN times l
 
 SizeTuner tuner;                            // which size to send, and when to change it
 RestartJudge restartJudge;                  // when to start again because nothing gets through
+PowerJudge powerJudge;                      // full or low sending power
 unsigned long healthySince = 0;             // since when the link has kept up
 
 // How many times in a row the module started itself again without it
@@ -355,21 +358,46 @@ void handlePiFrame(uint8_t kind, const char* text) {
 
   if (kind != FRAME_SETTINGS) return;       // from a newer Pi: skipped
 
-  const char* found = strstr(text, "send=");
-  if (found == NULL) return;
-  found += 5;
-
-  for (int m = 0; m < 4; m++) {
-    size_t length = strlen(MODE_NAMES[m]);
-    char after = found[length];
-    if (strncmp(found, MODE_NAMES[m], length) == 0 && (after == 0 || after == '\n' || after == '\r')) {
-      if (tuner.mode != (SendMode)m) {
-        tuner.setMode((SendMode)m, millis());
-        logLine("Pi: sound size set to %s", MODE_NAMES[m]);
-      }
-      return;
-    }
+  // The setting has up to two lines: "send=" (the sound size) and "power="
+  // (the sending power). Either may be missing.
+  int send = settingValue(text, "send=", MODE_NAMES, 4);
+  if (send >= 0 && tuner.mode != (SendMode)send) {
+    tuner.setMode((SendMode)send, millis());
+    logLine("Pi: sound size set to %s", MODE_NAMES[send]);
   }
+
+  int power = settingValue(text, "power=", POWER_MODE_NAMES, 3);
+  if (power >= 0 && powerJudge.mode != (PowerMode)power) {
+    powerJudge.mode = (PowerMode)power;
+    logLine("Pi: sending power set to %s", POWER_MODE_NAMES[power]);
+    applyPower();
+  }
+}
+
+// Which of "names" follows "key" in the text, or -1.
+int settingValue(const char* text, const char* key, const char* const* names, int count) {
+  const char* found = strstr(text, key);
+  if (found == NULL) return -1;
+  found += strlen(key);
+
+  for (int m = 0; m < count; m++) {
+    size_t length = strlen(names[m]);
+    char after = found[length];
+    if (strncmp(found, names[m], length) == 0 && (after == 0 || after == '\n' || after == '\r')) return m;
+  }
+  return -1;
+}
+
+// Full or low sending power, by the signal and by what the Pi's page asked
+// for. Low only with a strong signal; never during a firmware's trial, which
+// stays exactly as it was proven. Looked at every 5 seconds, with the signal
+// the radio measures anyway.
+void applyPower() {
+  if (onTrial || WiFi.status() != WL_CONNECTED) return;
+  if (!powerJudge.update((int)WiFi.RSSI())) return;
+
+  WiFi.setTxPower(powerJudge.low ? WIFI_POWER_8_5dBm : WIFI_POWER_19_5dBm);
+  logLine("Sending power: %s", powerJudge.low ? "low (the signal is strong)" : "full");
 }
 
 // Take what the Pi has sent, without ever waiting for it.
@@ -436,7 +464,7 @@ void connectPi() {
   // The first frame says who this is. "sizes" tells the Pi that this module
   // can send smaller and reads the Pi's setting.
   // "can" tells it what else this module does when the Pi asks.
-  queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d\nsizes=full,small,smallest\ncan=restart",
+  queueText(FRAME_HELLO, "name=%s\nversion=%s\nbuild=%s\nrate=%d\nmics=%d\nsizes=full,small,smallest\ncan=restart,power",
             HOSTNAME, FW_VERSION, BUILD_ID, SAMPLE_RATE, twoMics ? 2 : 1);
   healthySince = millis();
   logLine("Pi: connected to %s:%d, sending sound", PI_ADDRESS.toString().c_str(), PI_PORT);
@@ -637,14 +665,17 @@ void loop() {
     logLine("name=%s version=%s trial=%s uptime=%lus wifi_signal=%ddBm free_memory=%u pi=%s dropped=%u mics=%d mic_peak=%d",
             HOSTNAME, FW_VERSION, onTrial ? "yes" : "no", millis() / 1000, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
             piConnected ? "connected" : "no", (unsigned)droppedFrames, twoMics ? 2 : 1, micPeak);
-    logLine("sound=%s send_mode=%s queue=%u%% restarts=%u", SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode],
-            (unsigned)queuePercent(), (unsigned)restartsInARow());
+    applyPower();
+    logLine("sound=%s send_mode=%s queue=%u%% restarts=%u power=%s power_mode=%s", SIZE_NAMES[tuner.size],
+            MODE_NAMES[tuner.mode], (unsigned)queuePercent(), (unsigned)restartsInARow(),
+            powerJudge.low ? "low" : "full", POWER_MODE_NAMES[powerJudge.mode]);
     if (piConnected) {
-      queueText(FRAME_STATUS, "uptime=%lu\nwifi_signal=%d\nfree_memory=%u\nmic_peak=%d\nmics=%d\ntrial=%s\ndropped=%u\nsend=%s\nsend_mode=%s\nqueue=%u\nrestarts=%u",
+      queueText(FRAME_STATUS, "uptime=%lu\nwifi_signal=%d\nfree_memory=%u\nmic_peak=%d\nmics=%d\ntrial=%s\ndropped=%u\nsend=%s\nsend_mode=%s\nqueue=%u\nrestarts=%u\npower=%s\npower_mode=%s",
                 millis() / 1000, (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
                 micPeak, twoMics ? 2 : 1, onTrial ? "yes" : "no", (unsigned)droppedFrames,
                 SIZE_NAMES[tuner.size], MODE_NAMES[tuner.mode], (unsigned)queuePercent(),
-                (unsigned)restartsInARow());
+                (unsigned)restartsInARow(),
+                powerJudge.low ? "low" : "full", POWER_MODE_NAMES[powerJudge.mode]);
     }
     micPeak = 0;
   }

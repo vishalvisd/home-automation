@@ -37,6 +37,14 @@ class MicModuleConfig(BaseModel):
     # firmware mic-module-3 on listen.
     send: Literal["auto", "full", "small", "smallest"] = "auto"
 
+    # How strongly the module's radio sends. "auto": low while its
+    # signal is very strong, as right beside its access point, where
+    # the strong bursts can be heard as a buzz in the microphone; full
+    # otherwise. "low" is obeyed only while the signal is strong
+    # enough. Told with the sound size; only modules from firmware
+    # mic-module-5 on listen.
+    power: Literal["auto", "full", "low"] = "auto"
+
     @field_validator("id")
     @classmethod
     def validate_id(cls, value: str) -> str:

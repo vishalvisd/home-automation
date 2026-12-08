@@ -134,7 +134,7 @@ class _Session:
         self.decoder = SoundDecoder()
         # The sound size last told to the module, and a lock so two
         # threads never write to the connection at once.
-        self.told_send: str | None = None
+        self.told_send: tuple[str, str | None] | None = None
         self.send_lock = Lock()
 
         self.recorder: MicRecorder | None = None
@@ -155,6 +155,13 @@ class _Session:
         """From firmware mic-module-4 on a module restarts when asked."""
 
         return "restart" in self.hello.get("can", "").split(",")
+
+    @property
+    def can_set_power(self) -> bool:
+        """From firmware mic-module-5 on a module can be told its
+        sending power."""
+
+        return "power" in self.hello.get("can", "").split(",")
 
     def close(self) -> None:
         """Safe from any thread: makes the session's own thread stop."""
@@ -418,6 +425,12 @@ class MicReceiverService:
                 "send": module.send,
                 "can_be_told": session is not None and session.can_be_told,
                 "can_restart": session is not None and session.can_restart,
+                # The sending power asked for; what the module really
+                # uses is in its health ("power").
+                "power": module.power,
+                "can_set_power": (
+                    session is not None and session.can_set_power
+                ),
             }
 
             if session is not None:
@@ -673,9 +686,9 @@ class MicReceiverService:
 
     def _tell_send(self, session: _Session) -> None:
         """
-        Tell a module the sound size the owner chose for it, if it
-        listens and has not been told this already. This is the only
-        thing the Pi ever sends to a module, and it goes over the
+        Tell a module the sound size, and the sending power if it
+        understands that, which the owner chose for it, if it listens
+        and has not been told this already. It goes over the
         connection the module itself opened.
         """
 
@@ -687,23 +700,29 @@ class MicReceiverService:
         if module is None:
             return
 
+        power = module.power if session.can_set_power else None
+        wanted = (module.send, power)
+
         with session.send_lock:
-            if session.told_send == module.send:
+            if session.told_send == wanted:
                 return
 
             try:
-                session.connection.sendall(encode_settings(module.send))
+                session.connection.sendall(
+                    encode_settings(module.send, power)
+                )
             except OSError:
                 # The connection is ending; the module is told again
                 # when it calls next.
                 return
 
-            session.told_send = module.send
+            session.told_send = wanted
 
         LOGGER.info(
-            "Microphone module %s told to send its sound: %s",
+            "Microphone module %s told: sound size %s%s",
             session.module_id,
             module.send,
+            "" if power is None else f", sending power {power}",
         )
 
     def _receive(self, session: _Session) -> None:
