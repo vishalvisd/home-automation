@@ -675,6 +675,16 @@ class VisitorService:
                 else "Gave a wrong passphrase on the Over tab"
             )
 
+        switched = re.fullmatch(
+            r"/api/mics/modules/([^/]+)/outputs/(\d+)", path
+        )
+
+        if method == "POST" and switched:
+            return (
+                f"Switched output {switched.group(2)} of the module "
+                f"{switched.group(1)} (Over tab)"
+            )
+
         restarted = re.fullmatch(r"/api/mics/modules/([^/]+)/restart", path)
 
         if method == "POST" and restarted:

@@ -151,17 +151,18 @@ export async function saveMicSettings(settings) {
 // A module's room name, and whether it is switched on.
 // "send" is the size the module sends its sound in: auto, full, small
 // or smallest. "power" is its sending power: auto, full or low. Left
-// out, each stays as it is.
+// out, each stays as it is. "output_names" are the spoken names of the
+// outputs of a module that switches things.
 export async function saveMicModule(
   moduleId,
-  { name, enabled, send, power },
+  { name, enabled, send, power, output_names },
 ) {
   const response = await fetch(`/api/mics/modules/${moduleId}`, {
     method: "PUT",
     headers: guardHeaders({
       "Content-Type": "application/json",
     }),
-    body: JSON.stringify({ name, enabled, send, power }),
+    body: JSON.stringify({ name, enabled, send, power, output_names }),
   });
 
   return handleResponse(response);
@@ -173,6 +174,34 @@ export async function saveMicModule(
 export async function restartMicModule(moduleId) {
   const response = await fetch(`/api/mics/modules/${moduleId}/restart`, {
     method: "POST",
+    headers: guardHeaders(),
+  });
+
+  return handleResponse(response);
+}
+
+
+// Switch one output of a module that switches things on or off, as a
+// voice command would.
+export async function setMicOutput(moduleId, number, on) {
+  const response = await fetch(
+    `/api/mics/modules/${moduleId}/outputs/${number}`,
+    {
+      method: "POST",
+      headers: guardHeaders({
+        "Content-Type": "application/json",
+      }),
+      body: JSON.stringify({ on }),
+    },
+  );
+
+  return handleResponse(response);
+}
+
+
+// Whether voice commands are listened for, and the last ones heard.
+export async function getVoiceStatus() {
+  const response = await fetch("/api/mics/voice", {
     headers: guardHeaders(),
   });
 

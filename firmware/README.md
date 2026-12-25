@@ -6,6 +6,8 @@ sketch. Nothing here runs on the Pi.
 | Folder | Device |
 |---|---|
 | `mic_module/` | Room microphone module: ESP32 + ICS-43434 I2S microphone |
+| `switch_trial/` | Desk trial of one lamp and one wall switch (no Wi-Fi, talks to nothing) |
+| `appliance/` | The four-output board with four wall switches (`docs/appliance-board.md`): a microphone module that also switches, for the voice commands |
 
 ## Room microphone module (`mic_module/`)
 
@@ -133,3 +135,51 @@ Arduino IDE ships its own command-line tool. This compiles the sketch
 
 The build folder holds the passwords inside the compiled file. Delete
 it afterwards.
+
+## Switch trial (`switch_trial/`)
+
+A desk trial for the voice-controlled wall switches
+(`docs/switch-trial-circuit.md`). It is a separate sketch and shares
+nothing with the microphone module. It has no Wi-Fi and no passwords.
+
+- GPIO 27 reads one wall switch (the switch joins the pin to GND).
+- GPIO 26 switches the lamp (HIGH = on). The board's own light on
+  GPIO 2 shows the same.
+- In the Serial Monitor at 115200 baud, typing `on`, `off` or `?`
+  stands in for the voice command.
+
+The lamp takes the switch's position when the switch is moved and at
+start; a typed command sets the lamp whatever the switch's position is.
+
+Upload it by USB with the same Arduino IDE settings as above (board
+"ESP32 Dev Module"). Only for the low-voltage step: the Mac's USB cable
+must never be in the ESP32 while the board is on the mains.
+
+## The appliance (`appliance/`)
+
+The four-output board of `docs/appliance-board.md`. It is the
+microphone module's firmware with the switching added: it joins the
+Wi-Fi, calls the Pi, sends its sound, takes updates over Wi-Fi with
+the same trial and rollback, and shows up in the page as
+`esp32-switch-xxxx`. It is its own sketch by the owner's wish.
+
+- Outputs 1 to 4 are GPIO 13, 27, 25, 33; wall switches 1 to 4 are
+  GPIO 16, 17, 18, 19 (each joins its pin to GND).
+- Each output follows its switch by the rule of the switch trial, with
+  or without Wi-Fi and the Pi. The Pi can set an output (a voice
+  command, or the button in the page).
+- After a power cut the outputs follow the switches. After a restart
+  without a power cut (an update, the Restart button) they stay as
+  they were.
+- In the Serial Monitor at 115200 baud: `1 on`, `3 off`, `all off`,
+  `?`.
+
+Files: `secrets.h` is a copy of the microphone module's (git ignores
+it; `secrets.example.h` shows its shape). `sound_sizes.h` must stay
+the same file as in `mic_module/`; copy it over when that one changes.
+
+The first upload is by USB with the board off the mains, with the
+Arduino IDE settings of the microphone module. The board's own 5 V
+supply feeds the ESP32's VIN, so the USB cable must be out before the
+mains is connected. Later updates go over Wi-Fi, like a microphone
+module's, with the board on the mains.

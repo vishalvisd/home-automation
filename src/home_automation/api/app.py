@@ -36,6 +36,7 @@ from home_automation.config.application import (
     MIC_PASSPHRASE_FILE,
     MIC_SETTINGS_FILE,
     MIC_STORAGE_DIRECTORY,
+    VOICE_MODEL_DIRECTORY,
     OLD_AUTOMATION_PASSPHRASE_FILE,
     PUBLIC_IP_SETTINGS_FILE,
     PUBLIC_IP_STATE_FILE,
@@ -71,6 +72,7 @@ from home_automation.services.mic_disk_copy import MicDiskCopy
 from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
+from home_automation.services.voice_service import VoiceService, VoskMaker
 from home_automation.services.passphrase_service import PassphraseService
 from home_automation.services.public_ip_service import PublicIpService
 from home_automation.services.recording_stats_service import (
@@ -273,6 +275,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if public_ip_service is not None:
             public_ip_service.stop()
 
+        voice_service = getattr(app.state, "voice_service", None)
+
+        if voice_service is not None:
+            voice_service.stop()
+
         _stop_microphones(mic_receiver_service, mic_store_service)
         camera_recorder_service.shutdown()
         camera_preset_service.stop()
@@ -301,6 +308,7 @@ def _start_microphones(
     app.state.mic_receiver_service = None
     app.state.mic_store_service = None
     app.state.mic_disk_copy = None
+    app.state.voice_service = None
 
     try:
         mic_settings_service = MicSettingsService(MIC_SETTINGS_FILE)
@@ -355,7 +363,40 @@ def _start_microphones(
     # Only now, so a microphone part that did not start is never asked.
     archive_service.set_sound_copy(mic_disk_copy)
 
+    _start_voice(app, mic_settings_service, mic_receiver_service)
+
     return mic_receiver_service, mic_store_service
+
+
+def _start_voice(
+    app: FastAPI,
+    mic_settings_service: MicSettingsService,
+    mic_receiver_service: MicReceiverService,
+) -> None:
+    """
+    Start listening for voice commands in the sound of the modules
+    that switch things. If it cannot start, the microphones and the
+    rest run without it. The speech model is loaded only when such a
+    module sends sound.
+    """
+
+    try:
+        voice_service = VoiceService(
+            mic_settings_service.get(),
+            mic_receiver_service.set_output,
+            VoskMaker(VOICE_MODEL_DIRECTORY),
+        )
+        voice_service.start()
+    except Exception:
+        LOGGER.exception(
+            "Voice commands could not be started; the rest of the "
+            "backend runs without them"
+        )
+        return
+
+    mic_receiver_service.set_settings_listener(voice_service.apply_settings)
+    mic_receiver_service.set_sound_tap(voice_service.take_sound)
+    app.state.voice_service = voice_service
 
 
 def _start_public_ip(app: FastAPI) -> PublicIpService | None:

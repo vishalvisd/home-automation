@@ -24,6 +24,7 @@ from home_automation.api.dependencies import (
     get_mic_receiver_service,
     get_mic_settings_service,
     get_mic_store_service,
+    get_voice_service,
 )
 from home_automation.config.mic_settings import MicSettings
 from home_automation.services.archive_service import ArchiveService
@@ -41,6 +42,7 @@ from home_automation.services.mic_receiver_service import (
 )
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
+from home_automation.services.voice_service import VoiceService
 from home_automation.services.passphrase_service import (
     InvalidPassphraseError,
     PassphraseAlreadySetError,
@@ -98,6 +100,11 @@ ArchiveDependency = Annotated[
     Depends(get_archive_service),
 ]
 
+VoiceDependency = Annotated[
+    VoiceService | None,
+    Depends(get_voice_service),
+]
+
 
 class PassphraseBody(BaseModel):
     passphrase: str
@@ -116,6 +123,9 @@ class GeneralSettingsUpdate(BaseModel):
     ram_limit_mb: int
     opus_bitrate_kbps: int
     disk_copy_enabled: bool = True
+    # Voice commands. Left out, they stay as they are.
+    voice_enabled: bool | None = None
+    wake_phrase: str | None = Field(default=None, max_length=60)
 
 
 class ModuleUpdate(BaseModel):
@@ -127,6 +137,37 @@ class ModuleUpdate(BaseModel):
     # The module's sending power: auto, full or low. Left out, it
     # stays as it is.
     power: Literal["auto", "full", "low"] | None = None
+    # For a module that switches things: the spoken name of each of
+    # its outputs, the first output first. Left out, they stay.
+    output_names: list[str] | None = Field(default=None, max_length=8)
+
+
+class OutputBody(BaseModel):
+    on: bool
+
+
+def _refuse_unknown_words(
+    voice: VoiceService | None,
+    wake_phrase: str,
+    names: list[str],
+) -> None:
+    """The recogniser knows plain English words only; a name it does
+    not know could never be heard."""
+
+    if voice is None:
+        return
+
+    unknown = voice.unknown_words(wake_phrase, names)
+
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "The speech recogniser does not know: "
+                + ", ".join(unknown)
+                + ". Use plain English words."
+            ),
+        )
 
 
 def require_passphrase(
@@ -263,6 +304,7 @@ def save_settings(
     service: SettingsServiceDependency,
     receiver: ReceiverServiceDependency,
     store: StoreServiceDependency,
+    voice: VoiceDependency,
 ) -> MicSettings:
     """
     Save the general settings. The module list is left as it is: a
@@ -271,11 +313,18 @@ def save_settings(
     """
 
     current = service.get()
+    given = update.model_dump()
+
+    if given["voice_enabled"] is None:
+        given["voice_enabled"] = current.voice_enabled
+
+    if given["wake_phrase"] is None:
+        given["wake_phrase"] = current.wake_phrase
 
     try:
         settings = MicSettings.model_validate(
             {
-                **update.model_dump(),
+                **given,
                 "modules": [
                     module.model_dump() for module in current.modules
                 ],
@@ -283,6 +332,9 @@ def save_settings(
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+    if settings.wake_phrase != current.wake_phrase:
+        _refuse_unknown_words(voice, settings.wake_phrase, [])
 
     service.save(settings)
     receiver.apply_settings(settings)
@@ -298,9 +350,12 @@ def save_module(
     update: ModuleUpdate,
     service: SettingsServiceDependency,
     receiver: ReceiverServiceDependency,
+    voice: VoiceDependency,
 ) -> MicSettings:
     """Give a module its room name, switch it on or off, or choose
-    the size it sends its sound in (told to the module at once)."""
+    the size it sends its sound in (told to the module at once). For
+    a module that switches things also the spoken names of its
+    outputs."""
 
     settings = service.get()
     module = settings.module(module_id)
@@ -320,10 +375,89 @@ def save_module(
     if update.power is not None:
         module.power = update.power
 
+    if update.output_names is not None:
+        if len(update.output_names) != len(module.output_names):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"This module has {len(module.output_names)} "
+                    "outputs; give a name for each."
+                ),
+            )
+
+        module.output_names = update.output_names
+
+    try:
+        settings = MicSettings.model_validate(settings.model_dump())
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    if update.output_names is not None:
+        checked = settings.module(module_id)
+        _refuse_unknown_words(
+            voice,
+            settings.wake_phrase,
+            list(checked.output_names) if checked else [],
+        )
+
     service.save(settings)
     receiver.apply_settings(settings)
 
     return settings
+
+
+@router.post(
+    "/modules/{module_id}/outputs/{number}",
+    dependencies=[PassphraseRequired],
+)
+def set_output(
+    module_id: str,
+    number: int,
+    body: OutputBody,
+    service: SettingsServiceDependency,
+    receiver: ReceiverServiceDependency,
+) -> dict:
+    """
+    Switch one output of a module that switches things on or off, as
+    a voice command would. The module's wall switches keep working by
+    their own rule.
+    """
+
+    if service.get().module(module_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown module: {module_id}",
+        )
+
+    try:
+        receiver.set_output(module_id, number, body.on)
+    except LiveUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    return {"asked": True}
+
+
+@router.get("/voice", dependencies=[PassphraseRequired])
+def voice_status(
+    voice: VoiceDependency,
+) -> dict:
+    """Whether voice commands are listened for, and the last ones
+    heard."""
+
+    if voice is None:
+        return {
+            "enabled": False,
+            "available": False,
+            "unavailable_reason": (
+                "Voice commands did not start. See the backend log."
+            ),
+            "heard": [],
+        }
+
+    return voice.status()
 
 
 @router.post(

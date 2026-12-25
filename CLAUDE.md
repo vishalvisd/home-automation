@@ -350,11 +350,14 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   size. By default the module picks the size itself from how full its
   waiting queue is. The owner can fix it per module in the tab
   (`send` in `runtime/mics.json`).
-- The Pi sends a module two things only, both over the connection the
-  module opened: its settings (`_tell_send` in `MicReceiverService`:
-  the sound size, and the sending power) and, when the owner presses
-  Restart in the tab, the restart (`restart_module`). Do not add other
-  messages to a module, and do not make the Pi call one.
+- The Pi sends a module three things only, all over the connection
+  the module opened: its settings (`_tell_send` in
+  `MicReceiverService`: the sound size, and the sending power), when
+  the owner presses Restart in the tab, the restart
+  (`restart_module`), and, since 25 Dec 2026, "set an output" to a
+  module that switches things (`set_output`, see "Appliance and voice
+  command rules"). Do not add other messages to a module, and do not
+  make the Pi call one.
 - A module right beside its access point sends at low power, because
   its own radio bursts buzz in the microphone (`PowerJudge` in
   `sound_sizes.h`, `power` in `runtime/mics.json`, a choice per module
@@ -412,6 +415,53 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   `firmware/mic_module/secrets.h`, which git ignores. Never print them,
   never ask for them, never commit them. Mask those lines when reading
   the file.
+
+## Appliance and voice command rules that are deliberate
+
+- The appliance (`firmware/appliance`, board in
+  `docs/appliance-board.md`) is a room microphone module that also
+  switches four outputs and reads four wall switches. To the Pi it is
+  a module like the others: it calls port 3334, its sound is recorded
+  like theirs, and every rule of the section above holds for it.
+- It is its own sketch, by the owner's wish (25 Dec 2026), though most
+  of it is the microphone firmware. `sound_sizes.h` in its folder must
+  stay the same file as in `firmware/mic_module`. Its passwords are in
+  its own git-ignored `secrets.h`; the same rules as for the
+  microphone module's.
+- The owner's switch rule lives in the firmware and needs neither the
+  Pi nor the Wi-Fi: a wall switch moved to on switches its output on,
+  moved to off switches it off, never the other way; a command sets
+  the output whatever the switch's position; after a power cut every
+  output follows its switch. A restart without a power cut (firmware
+  update, the Restart button, the module restarting itself) keeps the
+  outputs as they were.
+- The Pi does the listening (`VoiceService`), in the sound of the
+  modules that have outputs only. The recogniser is Vosk, on the Pi,
+  nothing sent anywhere; its model is fetched by
+  `scripts/install_voice.sh` into `runtime/voice-model`. It is told
+  the wake phrase and the commands and nothing else, so it cannot
+  write down what is said in the room. Do not make it listen to the
+  plain microphone modules, and do not store what it hears: the last
+  20 commands are kept in memory for the tab, nothing more.
+- A command is "switch on", "turn on", "switch off" or "turn off" and
+  the output's spoken name, after the wake phrase (in one breath, or
+  within 8 seconds of it). The wake phrase (`wake_phrase`, "okay home"
+  at first) and the names (`output_names` per module) are the owner's
+  settings in the tab, in `runtime/mics.json`. Words the recogniser
+  does not know are refused when saving ("visd" is one).
+- A module tells the Pi its outputs and switches (frame 6) and the Pi
+  tells it "set an output" (frame 18); `mic_protocol.py`,
+  `appliance.ino` and `tests/fake_mic_module.py` change together.
+- The outputs' buttons and the voice settings are in the "Over" tab,
+  behind its passphrase like every `/api/mics` address. Do not put
+  them on the Relay Controls tab or behind the admin password without
+  the owner asking.
+- Voice must never stop the backend or the microphones: without the
+  package or the model the rest runs as before and the tab says what
+  is missing.
+- `tests/check_voice.py` checks it on the Mac with a stand-in module
+  and a pretend recogniser. How well speech is recognised cannot be
+  checked from here: the owner tries it by speaking.
 
 ## Visitors list that is deliberate
 
@@ -483,7 +533,7 @@ src/home_automation/
   api/        FastAPI app, routes, dependency helpers
   config/     pydantic settings models and static hardware config
   services/   long-lived services (relays, watering, cameras, upload,
-              room microphones, who uses the page)
+              room microphones, voice commands, who uses the page)
 frontend/src/ React UI (tabs: relays, cameras, live view, recordings,
               watering, microphones, automations, public IP)
 scripts/      Pi setup and update scripts, go2rtc install, LAN camera finder

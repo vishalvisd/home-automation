@@ -161,7 +161,7 @@ The important repository areas are:
 
 home-automation/
 ├── automation_templates/       # Factory/default standalone automation scripts
-├── firmware/                   # Arduino sketches for the modules that talk to the Pi (room microphones)
+├── firmware/                   # Arduino sketches for the modules that talk to the Pi (room microphones, the appliance)
 ├── frontend/
 │   ├── src/                    # React source
 │   └── dist/                   # Production build; committed and deployed to Pi
@@ -1421,6 +1421,20 @@ offers the stored sound as a download.
 The module firmware is in firmware/mic_module (see firmware/README.md).
 Everything is on the Microphones tab of the page. Decisions are in
 docs/decisions.md, "Room microphones".
+
+Voice commands
+
+One module, the appliance (firmware/appliance, docs/appliance-board.md),
+also switches four outputs and reads four wall switches. The Pi listens
+in its sound for a wake phrase and a command ("okay home switch on
+light one") and tells the module which output to set. The recogniser
+(Vosk) runs on the Pi; its model is fetched once with
+scripts/install_voice.sh. The outputs' buttons, their spoken names and
+the wake phrase are on the Microphones tab. Decisions are in
+docs/decisions.md, "Voice-controlled wall switches".
+
+POST /api/mics/modules/{id}/outputs/{number}
+GET  /api/mics/voice
 
 ESP32 module --(calls the Pi, TCP port 3334)--> MicReceiverService
                                                    |

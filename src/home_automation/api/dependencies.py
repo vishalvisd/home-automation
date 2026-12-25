@@ -43,6 +43,7 @@ from home_automation.services.visitor_service import VisitorService
 from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
+from home_automation.services.voice_service import VoiceService
 from home_automation.services.passphrase_service import PassphraseService
 from home_automation.services.public_ip_service import PublicIpService
 from home_automation.services.system_status_service import SystemStatusService
@@ -220,3 +221,12 @@ def get_mic_store_service(
     request: Request,
 ) -> MicStoreService:
     return _mic_service(request, "mic_store_service")
+
+
+def get_voice_service(
+    request: Request,
+) -> VoiceService | None:
+    """The listener for voice commands, or None when it did not
+    start: the microphones work without it."""
+
+    return getattr(request.app.state, "voice_service", None)

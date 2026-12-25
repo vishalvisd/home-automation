@@ -685,6 +685,53 @@ button asks from outside the home, on mobile data (this proves that
 Tailscale's requests are not taken for the Pi's own); that an
 automation script still switches its relay; the Android app.
 
+## Voice-controlled wall switches (being explored since 8 Dec 2026)
+
+The owner wants to switch the lights and fans of a wall switch board by
+voice ("switch on light one", "switch off the fan") and by hand as
+before. He wants to build a business around home automation and tries
+it in his own home first. Nothing is built. This reopens "Voice
+commands are not part of this" under Room microphones, by the owner
+himself. Decided so far:
+
+| Decision | Reason |
+|---|---|
+| The wall switches stay and must keep working. Whichever came last, a flip of the switch or a voice command, wins (8 Dec 2026) | Owner's requirement |
+| So a wall switch no longer carries the load. Its wire goes to the module, which reads the switch and switches the load itself | The way the commercial modules behind a wall switch work. Told to the owner, who took it as the aim |
+| **A wall switch stays true to its position** (owner, 9 Dec 2026): moving it to on switches the lamp on, moving it to off switches the lamp off. Moving it to on never switches a lamp off, and moving it to off never switches a lamp on. A voice command sets the lamp whatever the switch's position | Owner's rule. It replaces the assistant's first proposal, in which any flip reversed the lamp, as with a staircase light; the owner rejected that. Accepted with it: after a voice command the switch and the lamp can disagree, and then the first flip changes nothing to see. A lamp switched off by voice with its switch on is switched on by hand by moving the switch to off and to on again |
+| When the power comes back after a cut, the lamp follows the wall switch's position: switch on means lamp on (owner, 22 Dec 2026) | Owner's choice, as an ordinary lamp would. What a voice command had set before the cut is forgotten |
+| A second kind of board is to be tried later: the old switch board replaced by push buttons, each with a light that shows the lamp's state, so the button and the lamp can never disagree (owner, 9 Dec 2026) | Owner's idea. On hold until the module for the existing switch boards works |
+| No ordinary 5 V click relays (8 Dec 2026) | Owner: they click, they are large, and he does not trust their life. He accepts a limit on the load if the limit is known |
+| The first part to try in their place is a triac driven through an opto-coupler | Silent and small. Told to the owner with it: about 1 W of heat per amp, it usually fails stuck on, and very small LED lamps may glow or flicker; a pair of MOSFETs is the cure to try if they do |
+| The first step is one channel on a desk with a lamp, not in a wall (8 Dec 2026) | Agreed with the owner. He is a software engineer, not an electronics person, and this is mains voltage |
+| The one-channel desk trial worked on the mains on 24 Dec 2026, with a 15 W LED bulb: dark when off, steady when on (`docs/switch-trial-circuit.md`) | Tried by the owner. He chose not to try a smaller lamp |
+| Next is "the appliance" (owner, 24 Dec 2026): one board, the 9 x 15 cm one, carrying the ESP32, the microphone, the 5 V supply and four switched outputs, in a 3D-printed enclosure made after the board | Owner's design. It controls four devices at most |
+| Two of the four outputs are for heavier loads: the larger triac (BTA16) with heatsink and the spike damper. Two are for lamps: the small triac (BT134), no damper. First use: the two fans, the LED tube light and the LED bulb of his room | Owner's design. Told to him with it: a damper lets a few milliamps pass when off, so a small LED lamp on a heavy output may glow |
+| The appliance joins the Wi-Fi and takes firmware updates over Wi-Fi | Owner's requirement. To be taken over unchanged from the microphone firmware |
+| The appliance reads the four wall switches, by the owner's switch rule (24 Dec 2026) | As planned from the start |
+| The appliance is meant as a plug-and-play product that fits any switch board, sitting beside it, not a one-off for the owner's room (owner, 24 Dec 2026). It may state conditions for the switch board, such as a neutral wire. Per device three wires come from the switch board: the two of its wall switch, and the wire to the load; the loads' neutral does not pass through the appliance. The 5 V supply (PM01), the fuse and the varistor are inside the appliance, on its board; the installer connects live, neutral, four load wires and the switch wires, and fits nothing in the switch board. No separate 5 V input: a switch board without a neutral cannot use the appliance | Owner's design and his answer to the assistant's proposal of an optional 5 V input, which he turned down. The wall switch is taken off the mains and carries only the ESP32's 3.3 V |
+| The ESP32 of the desk trial and a microphone board the owner has are reused in the appliance | Owner has them |
+| Voice commands begin with a spoken phrase; the owner's first wish is "Hey visd" (24 Dec 2026), and he is open to a better way | Told to him: the ESP32 in use is too weak to recognise it by itself, the assistant proposes that the Pi listens, and a phrase that short may need lengthening. Not decided |
+| The appliance board is built and switches a lamp from its wall switch on its own 5 V supply (25 Dec 2026, `docs/appliance-board.md`) | Built by the owner, one part at a time |
+| The Pi does the listening (owner agreed, 25 Dec 2026): the appliance sends its microphone's sound to the Pi like a room microphone module, the Pi recognises the wake phrase and the command, and tells the appliance which output to set | The ESP32 in use is too weak to recognise speech by itself. The recognising is to be tried on the Mac first, with real recordings from the appliance's microphone |
+| The Pi may send a module a third message: set an output (owner agreed, 25 Dec 2026). Until then it sent two things only, the settings and the restart | Needed for the line above. Built 25 Dec 2026 |
+| The appliance has its own firmware, `firmware/appliance`, though most of it is the microphone firmware (owner, 25 Dec 2026). It was built in one go without first proving the Wi-Fi and microphone part on the appliance's board | Owner's choice: the microphone firmware is proven and the board is wired the same |
+| The recogniser is Vosk with its small Indian-English model, running on the Pi; it is told only the wake phrase and the commands (25 Dec 2026) | Free, offline, has a build for the Pi. Tried on the Mac with computer voices only: "okay home" 18 of 18 commands and no false wake; "hello home" 17 of 18 with one false wake; "hey computer" 17 of 18; "hey vision" 12 of 18 |
+| The wake phrase starts as "okay home" and is a setting in the tab; "Hey visd" cannot be used | "visd" is not a word the recogniser knows, so it scored 0 of 18. The owner had said he was open to a better way |
+| A command is "switch on / turn on / switch off / turn off" and the output's spoken name; the names start as "light one", "light two", "fan one", "fan two" and are set per output in the tab | Assistant's choice inside the one-go build; the owner can change the names, not yet the verbs |
+| The outputs can also be switched from the "Over" tab, behind its passphrase | The tab is where a module's controls are; it gives a way to try an output without speaking |
+| After a restart that is no power cut the outputs stay as they were; after a power cut they follow the switches | The owner's rule of 22 Dec covers the power cut; keeping the state over a firmware update is the assistant's choice, so an update does not switch a room dark |
+| The appliance's sound is recorded like any room microphone module's | It is a module to the Pi; nothing was added to leave it out |
+
+Open, not decided: fan speed; the enclosure's material; whether the
+appliance's sound should be left out of the recording.
+
+Not known yet (25 Dec 2026): how well the commands are recognised from
+a real voice in the room, how much of the Pi's processor and memory
+the recogniser takes beside the cameras, and whether the outputs hold
+through a restart on the real board. Outputs 2 to 4, a fan and heat
+are not tried either.
+
 ## Decided against
 
 - Buying the official Pi power supply (the 45 W charger copes).

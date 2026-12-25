@@ -7,7 +7,10 @@ from pathlib import Path
 from threading import Event, Lock, RLock, Thread, current_thread
 from zoneinfo import ZoneInfo
 
+from collections.abc import Callable
+
 from home_automation.config.mic_settings import (
+    DEFAULT_OUTPUT_NAMES,
     MAX_MODULES,
     MODULE_ID_PATTERN,
     MicSettings,
@@ -15,13 +18,17 @@ from home_automation.config.mic_settings import (
 from home_automation.services.mic_protocol import (
     AUDIO_KINDS,
     FRAME_HELLO,
+    FRAME_OUTPUTS,
     FRAME_STATUS,
+    MAX_OUTPUTS,
     SAMPLE_RATE,
     SEQUENCE_MODULO,
     ProtocolError,
     SoundDecoder,
+    decode_on_off,
     decode_text,
     encode_command,
+    encode_output,
     encode_settings,
     read_frame,
 )
@@ -141,6 +148,11 @@ class _Session:
         self.recorder_error: str | None = None
         self.recorder_retry_at = 0.0
 
+        # Only for a module that switches things: how its outputs and
+        # its wall switches stand, as it last said.
+        self.output_states: list[bool] | None = None
+        self.switch_states: list[bool] | None = None
+
         self.closed = Event()
 
     @property
@@ -162,6 +174,22 @@ class _Session:
         sending power."""
 
         return "power" in self.hello.get("can", "").split(",")
+
+    @property
+    def output_count(self) -> int:
+        """How many outputs the module switches (the appliance): it
+        names "outputs" in "can" and their number in the hello. 0 for
+        a plain microphone module."""
+
+        if "outputs" not in self.hello.get("can", "").split(","):
+            return 0
+
+        try:
+            count = int(self.hello.get("outputs", "0"))
+        except ValueError:
+            return 0
+
+        return count if 1 <= count <= MAX_OUTPUTS else 0
 
     def close(self) -> None:
         """Safe from any thread: makes the session's own thread stop."""
@@ -232,6 +260,14 @@ class MicReceiverService:
         # so the sound path can read it without a lock.
         self._listeners: tuple[LiveListener, ...] = ()
 
+        # Who else gets the sound of the modules that switch things:
+        # the listener for voice commands. Called with the module's
+        # name and 16 ms of plain sound; it must never wait.
+        self._sound_tap: Callable[[str, bytes], None] | None = None
+        # Told whenever the settings change, from the page or because
+        # a module was added or named its outputs.
+        self._settings_listener: Callable[[MicSettings], None] | None = None
+
         # Connections that have said who they are, by module name.
         self._sessions: dict[str, _Session] = {}
         # Every open connection, also those that have not said it yet.
@@ -288,6 +324,8 @@ class MicReceiverService:
             if session.thread is not current_thread():
                 session.thread.join(timeout=8)
 
+        self._settings_changed()
+
         # A changed sound size goes to its module at once.
         with self._lock:
             connected = list(self._sessions.values())
@@ -332,6 +370,71 @@ class MicReceiverService:
                 ) from error
 
         LOGGER.info("Microphone module %s asked to restart", module_id)
+
+    def set_settings_listener(
+        self,
+        listener: Callable[[MicSettings], None] | None,
+    ) -> None:
+        """Tell "listener" every change of the settings (the listener
+        for voice commands needs the wake phrase and the names)."""
+
+        self._settings_listener = listener
+
+    def _settings_changed(self) -> None:
+        listener = self._settings_listener
+
+        if listener is None:
+            return
+
+        try:
+            listener(self._settings)
+        except Exception:
+            LOGGER.exception("The settings could not be passed on")
+
+    def set_sound_tap(
+        self,
+        tap: Callable[[str, bytes], None] | None,
+    ) -> None:
+        """Hand the sound of every module that switches things to
+        "tap" as it arrives (the listener for voice commands)."""
+
+        self._sound_tap = tap
+
+    def set_output(self, module_id: str, number: int, on: bool) -> None:
+        """
+        Set one output of a module that switches things (a voice
+        command, or a button of the page). Outputs are numbered from
+        1. Raises LiveUnavailableError with the reason when the module
+        cannot be asked.
+        """
+
+        with self._lock:
+            session = self._sessions.get(module_id)
+
+        if session is None:
+            raise LiveUnavailableError(
+                "This module is not connected, so it cannot be asked."
+            )
+
+        if not 1 <= number <= session.output_count:
+            raise LiveUnavailableError(
+                f"This module has no output {number}."
+            )
+
+        with session.send_lock:
+            try:
+                session.connection.sendall(encode_output(number, on))
+            except OSError as error:
+                raise LiveUnavailableError(
+                    f"The module could not be reached: {error}"
+                ) from error
+
+        LOGGER.info(
+            "Module %s asked: output %s %s",
+            module_id,
+            number,
+            "on" if on else "off",
+        )
 
     def open_live(self, module_id: str) -> LiveListener:
         """
@@ -431,6 +534,10 @@ class MicReceiverService:
                 "can_set_power": (
                     session is not None and session.can_set_power
                 ),
+                # For a module that switches things: what its outputs
+                # are called in a voice command. Empty for a plain
+                # microphone module.
+                "output_names": list(module.output_names),
             }
 
             if session is not None:
@@ -451,6 +558,9 @@ class MicReceiverService:
                             recorder is not None and recorder.running
                         ),
                         "recorder_error": session.recorder_error,
+                        "outputs": session.output_count,
+                        "output_states": session.output_states,
+                        "switch_states": session.switch_states,
                     }
                 )
 
@@ -658,6 +768,7 @@ class MicReceiverService:
                 self._settings = self._settings_service.get()
 
             LOGGER.info("New microphone module added: %s", module_id)
+            self._settings_changed()
 
         # The same module calling again replaces its old connection.
         # Wait for the old one to finish its file first, so two
@@ -682,7 +793,47 @@ class MicReceiverService:
             hello.get("version", "unknown"),
         )
 
+        self._name_outputs(session)
         self._tell_send(session)
+
+    def _name_outputs(self, session: _Session) -> None:
+        """A module that switches things gets a spoken name for each
+        output the first time it says how many it has."""
+
+        count = session.output_count
+
+        if count == 0:
+            return
+
+        settings = self._settings_service.get()
+        module = settings.module(session.module_id or "")
+
+        if module is None or len(module.output_names) == count:
+            return
+
+        names = list(module.output_names[:count])
+
+        for name in DEFAULT_OUTPUT_NAMES:
+            if len(names) >= count:
+                break
+
+            if name not in names:
+                names.append(name)
+
+        module.output_names = names
+        self._settings_service.save(settings)
+
+        with self._lock:
+            self._settings = settings.model_copy(deep=True)
+
+        self._settings_changed()
+
+        LOGGER.info(
+            "Module %s switches %s outputs: %s",
+            session.module_id,
+            count,
+            ", ".join(names),
+        )
 
     def _tell_send(self, session: _Session) -> None:
         """
@@ -739,6 +890,15 @@ class MicReceiverService:
             elif kind == FRAME_STATUS:
                 session.health = decode_text(payload)
                 session.health_at = session.last_seen_at
+            elif kind == FRAME_OUTPUTS and session.output_count:
+                said = decode_text(payload)
+                count = session.output_count
+                session.output_states = decode_on_off(
+                    said.get("outputs", ""), count
+                )
+                session.switch_states = decode_on_off(
+                    said.get("switches", ""), count
+                )
             # Any other kind is from a newer firmware: skipped.
 
     def _end(self, session: _Session, reason: str) -> None:
@@ -814,6 +974,17 @@ class MicReceiverService:
         # that fills a hole in the stored copy.
         if self._listeners:
             self._publish(session.module_id, pcm)
+
+        # So does the listener for voice commands, for a module that
+        # switches things.
+        tap = self._sound_tap
+
+        if tap is not None and session.output_count:
+            try:
+                tap(session.module_id or "", pcm)
+            except Exception:
+                LOGGER.exception("The voice listener failed on a frame")
+                self._sound_tap = None
 
         if lost:
             samples_per_frame = len(pcm) // 2

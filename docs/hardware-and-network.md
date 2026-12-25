@@ -205,6 +205,19 @@ log on port 23 or an update over Wi-Fi: Arduino IDE lists it by name
 under the network ports, and the router's client list shows it by its
 name.
 
+### The appliance
+
+One board that is a microphone module and also switches four outputs
+and reads four wall switches (`docs/appliance-board.md`, firmware
+`firmware/appliance`). It shows up in the "Over" tab under the name
+`esp32-switch-` and four letters, like a microphone module, with its
+outputs. It calls the Pi at the same address and port as the
+microphone modules, and has no fixed address or router binding either.
+Built 25 Dec 2026; the firmware with Wi-Fi is not on it yet.
+
+Outputs 1 to 4: GPIO 13, 27, 25, 33. Wall switches 1 to 4: GPIO 16, 17,
+18, 19. Microphone wired as on every module.
+
 ### Sound lost over Wi-Fi (measured 6 Dec 2026)
 
 The owner heard many breaks in the sound of every module. The breaks

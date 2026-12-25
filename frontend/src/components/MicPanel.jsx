@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { ChangePasswordDialog } from "./AdminGate";
+import { SwitchOutputs, VoiceBox } from "./SwitchOutputs";
 import VisitorsPanel from "./VisitorsPanel";
 import {
   changePassphrase,
@@ -20,6 +21,7 @@ import {
   getMicDiskDay,
   getMicSettings,
   getMicStatus,
+  getVoiceStatus,
   getPassphraseState,
   hasPassphrase,
   removeMicModule,
@@ -167,6 +169,7 @@ export default function MicPanel({ active }) {
 
   const [status, setStatus] = useState(null);
   const [settings, setSettings] = useState(null);
+  const [voice, setVoice] = useState(null);
   const [names, setNames] = useState({});
   const [pending, setPending] = useState(null);
   const [message, setMessage] = useState(null);
@@ -225,7 +228,13 @@ export default function MicPanel({ active }) {
 
   async function refreshStatus() {
     try {
-      setStatus(await getMicStatus());
+      const fresh = await getMicStatus();
+      setStatus(fresh);
+
+      // Only asked for when some module switches things.
+      if (fresh.modules.some((module) => module.output_names?.length > 0)) {
+        setVoice(await getVoiceStatus());
+      }
     } catch (requestError) {
       showError(requestError);
     }
@@ -317,6 +326,33 @@ export default function MicPanel({ active }) {
         );
       },
       "Settings saved.",
+    );
+  }
+
+  // The voice settings are saved with the others, which stay as the
+  // Pi has them.
+  function saveVoice(change, afterwards) {
+    act(
+      "voice",
+      async () => {
+        const present = await getMicSettings();
+
+        setSettings(
+          await saveMicSettings({
+            enabled: present.enabled,
+            keep_minutes: present.keep_minutes,
+            ram_limit_mb: present.ram_limit_mb,
+            opus_bitrate_kbps: present.opus_bitrate_kbps,
+            disk_copy_enabled: present.disk_copy_enabled !== false,
+            ...change,
+          }),
+        );
+
+        if (afterwards) {
+          afterwards();
+        }
+      },
+      "Voice settings saved.",
     );
   }
 
@@ -803,6 +839,16 @@ export default function MicPanel({ active }) {
             </span>
           </div>
 
+          {settings
+            && status.modules.some((module) => module.output_names?.length > 0) && (
+            <VoiceBox
+              settings={settings}
+              voice={voice}
+              pending={pending}
+              onSave={saveVoice}
+            />
+          )}
+
           {status.modules.length === 0 && (
             <p className="mt-6 text-sm text-slate-600">
               No module has called yet. A module that has power and
@@ -1035,6 +1081,14 @@ export default function MicPanel({ active }) {
                       Save
                     </button>
                   </div>
+
+                  {module.output_names?.length > 0 && (
+                    <SwitchOutputs
+                      module={module}
+                      pending={pending}
+                      act={act}
+                    />
+                  )}
 
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button

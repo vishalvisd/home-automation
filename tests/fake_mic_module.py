@@ -21,7 +21,12 @@ or smallest) and obeys the size chosen for it in the page. Left on
 "auto" it stays at the size it was started with: it has no weak Wi-Fi
 link to tune itself by.
 
-tests/check_mics.py uses the FakeModule class from this file.
+With --outputs 4 it stands in for the appliance (firmware/appliance):
+it says it switches four outputs, obeys the Pi's "set an output" and
+tells how its outputs stand.
+
+tests/check_mics.py and tests/check_voice.py use the FakeModule class
+from this file.
 """
 
 import argparse
@@ -39,6 +44,8 @@ from home_automation.services.mic_protocol import (
     FRAME_AUDIO_SMALLEST,
     FRAME_COMMAND,
     FRAME_HELLO,
+    FRAME_OUTPUT,
+    FRAME_OUTPUTS,
     FRAME_SETTINGS,
     FRAME_STATUS,
     HEADER_BYTES,
@@ -126,6 +133,7 @@ class FakeModule:
         size: str = "full",
         listens: bool = True,
         signal: int = -61,
+        outputs: int = 0,
     ) -> None:
         self.host = host
         self.port = port
@@ -151,6 +159,12 @@ class FakeModule:
         self.signal = signal
         self.power_mode = "auto"
         self.told_power: list[str | None] = []
+        # Like the appliance: outputs it switches when the Pi asks, and
+        # the wall switches beside them. 0 for a plain microphone module.
+        self.output_on = [False] * outputs
+        self.switch_on = [False] * outputs
+        # Every "set an output" the Pi sent: (number, on).
+        self.switched: list[tuple[int, bool]] = []
         self._coder = SoundCoder()
         self._received = b""
 
@@ -167,6 +181,9 @@ class FakeModule:
         if hello:
             self.send_hello()
 
+            if self.output_on:
+                self.send_outputs()
+
     def send_hello(self, **overrides: object) -> None:
         fields: dict[str, object] = {
             "name": self.name,
@@ -181,12 +198,19 @@ class FakeModule:
 
         can = [
             what
-            for what, able in (("restart", self.restarts), ("power", self.sets_power))
+            for what, able in (
+                ("restart", self.restarts),
+                ("power", self.sets_power),
+                ("outputs", bool(self.output_on)),
+            )
             if able
         ]
 
         if can:
             fields["can"] = ",".join(can)
+
+        if self.output_on:
+            fields["outputs"] = len(self.output_on)
 
         fields.update(overrides)
 
@@ -216,6 +240,30 @@ class FakeModule:
                 },
             )
         )
+
+    def send_outputs(self) -> None:
+        """How the outputs and the wall switches stand, as the
+        appliance says it after every change."""
+
+        def on_off(values: list[bool]) -> str:
+            return "".join("1" if value else "0" for value in values)
+
+        self.send_raw(
+            encode_text(
+                FRAME_OUTPUTS,
+                {
+                    "outputs": on_off(self.output_on),
+                    "switches": on_off(self.switch_on),
+                },
+            )
+        )
+
+    def move_switch(self, number: int, on: bool) -> None:
+        """A wall switch is moved: its output takes that position."""
+
+        self.switch_on[number - 1] = on
+        self.output_on[number - 1] = on
+        self.send_outputs()
 
     def send_audio(self, pcm: bytes) -> None:
         self.take_settings()
@@ -274,6 +322,23 @@ class FakeModule:
 
             if kind == FRAME_COMMAND:
                 self.asked.append(decode_text(payload).get("do", ""))
+
+            if kind == FRAME_OUTPUT and self.output_on:
+                fields = decode_text(payload)
+
+                try:
+                    number = int(fields.get("out", "0"))
+                except ValueError:
+                    number = 0
+
+                if (
+                    1 <= number <= len(self.output_on)
+                    and fields.get("set") in ("on", "off")
+                ):
+                    on = fields["set"] == "on"
+                    self.output_on[number - 1] = on
+                    self.switched.append((number, on))
+                    self.send_outputs()
 
             if kind == FRAME_SETTINGS:
                 fields = decode_text(payload)
@@ -377,6 +442,12 @@ def main() -> None:
         default=0,
         help="how long to send; 0 means until Ctrl+C",
     )
+    parser.add_argument(
+        "--outputs",
+        type=int,
+        default=0,
+        help="stand in for the appliance: how many outputs it switches",
+    )
     arguments = parser.parse_args()
 
     frames = wav_frames(arguments.wav) if arguments.wav else tone_frames()
@@ -386,6 +457,7 @@ def main() -> None:
         arguments.name,
         size=arguments.size,
         signal=arguments.signal,
+        outputs=arguments.outputs,
     )
 
     try:

@@ -9,7 +9,8 @@ frames:
 
     2 bytes   0xA5 0x5A, the same in every frame
     1 byte    kind: 1 hello, 2 sound, 3 health, 4 small sound,
-              5 smallest sound, 16 setting and 17 command (from the Pi)
+              5 smallest sound, 6 outputs; from the Pi: 16 setting,
+              17 command, 18 output
     2 bytes   length of what follows, low byte first
     n bytes   the content
 
@@ -65,8 +66,23 @@ command From the Pi to the module, when the owner presses Restart in
         starts again as after a power cut and calls again a few seconds
         later. Only sent to a module that named restart in "can".
 
+outputs From a module that switches things (the appliance,
+        firmware/appliance; it names "outputs" in "can" and their
+        number as "outputs" in the hello). Sent after the hello and
+        whenever an output or a wall switch changes. Text lines
+        "key=value": outputs and switches, each one character per
+        output, 1 for on and 0 for off, the first output first
+        ("0110").
+
+output  From the Pi to such a module, since 25 Dec 2026: set one
+        output. Text lines "key=value": out = the output's number,
+        from 1; set = on or off. It is how a voice command and the
+        buttons of the page reach the module. The module's own wall
+        switches work without it.
+
 The firmware and tests/fake_mic_module.py speak this; MicReceiverService
-listens to it. Change all three together.
+listens to it. Change all three together. firmware/appliance speaks the
+same and adds the two output frames.
 """
 
 import struct
@@ -87,8 +103,13 @@ FRAME_AUDIO = 2
 FRAME_STATUS = 3
 FRAME_AUDIO_SMALL = 4
 FRAME_AUDIO_SMALLEST = 5
+FRAME_OUTPUTS = 6
 FRAME_SETTINGS = 16
 FRAME_COMMAND = 17
+FRAME_OUTPUT = 18
+
+# The most outputs one module may name.
+MAX_OUTPUTS = 8
 
 AUDIO_KINDS = (FRAME_AUDIO, FRAME_AUDIO_SMALL, FRAME_AUDIO_SMALLEST)
 
@@ -209,6 +230,29 @@ def encode_command(do: str) -> bytes:
         raise ValueError(f"not a command: {do}")
 
     return encode_text(FRAME_COMMAND, {"do": do})
+
+
+def encode_output(number: int, on: bool) -> bytes:
+    """The frame that sets one output of a module that switches
+    things. The outputs are numbered from 1."""
+
+    if not 1 <= number <= MAX_OUTPUTS:
+        raise ValueError(f"not an output: {number}")
+
+    return encode_text(
+        FRAME_OUTPUT,
+        {"out": number, "set": "on" if on else "off"},
+    )
+
+
+def decode_on_off(text: str, count: int) -> list[bool] | None:
+    """ "0110" as a module sends it: one character per output. None
+    when it is not that."""
+
+    if len(text) != count or set(text) - {"0", "1"}:
+        return None
+
+    return [character == "1" for character in text]
 
 
 # ----------------------------------------------------------------------

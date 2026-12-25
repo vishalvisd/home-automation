@@ -13,6 +13,28 @@ MODULE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{2,31}$")
 # the home network from filling the list.
 MAX_MODULES = 16
 
+# What a spoken name or the wake phrase may be: one to four plain
+# English words in small letters.
+SPOKEN_PATTERN = re.compile(r"^[a-z]+( [a-z]+){0,3}$")
+
+# The names a new module's outputs get, to be changed in the page.
+DEFAULT_OUTPUT_NAMES = (
+    "light one",
+    "light two",
+    "fan one",
+    "fan two",
+    "socket one",
+    "socket two",
+    "socket three",
+    "socket four",
+)
+
+
+def tidy_spoken(value: str) -> str:
+    """Small letters, single spaces: how a spoken name is kept."""
+
+    return " ".join(value.lower().split())
+
 
 class MicModuleConfig(BaseModel):
     """One room microphone module."""
@@ -44,6 +66,29 @@ class MicModuleConfig(BaseModel):
     # enough. Told with the sound size; only modules from firmware
     # mic-module-5 on listen.
     power: Literal["auto", "full", "low"] = "auto"
+
+    # Only for a module that switches things (the appliance): the name
+    # each of its outputs is called by in a voice command, the first
+    # output first ("light one"). Empty until the module first says
+    # how many outputs it has.
+    output_names: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("output_names")
+    @classmethod
+    def tidy_output_names(cls, value: list[str]) -> list[str]:
+        names = [tidy_spoken(name) for name in value]
+
+        for name in names:
+            if SPOKEN_PATTERN.fullmatch(name) is None:
+                raise ValueError(
+                    "an output's name is one to four plain words: "
+                    f"{name!r}"
+                )
+
+        if len(names) != len(set(names)):
+            raise ValueError("two outputs have the same name")
+
+        return names
 
     @field_validator("id")
     @classmethod
@@ -85,6 +130,27 @@ class MicSettings(BaseModel):
     # Opus bitrate of the stored sound. A change applies the next time a
     # module connects.
     opus_bitrate_kbps: int = Field(default=32, ge=8, le=96)
+
+    # Voice commands, for modules that switch things. Off, the Pi does
+    # not listen for them at all; the wall switches and the buttons of
+    # the page still work.
+    voice_enabled: bool = True
+
+    # What a voice command starts with. Plain English words only: the
+    # recogniser knows no made-up words.
+    wake_phrase: str = "okay home"
+
+    @field_validator("wake_phrase")
+    @classmethod
+    def tidy_wake_phrase(cls, value: str) -> str:
+        phrase = tidy_spoken(value)
+
+        if SPOKEN_PATTERN.fullmatch(phrase) is None:
+            raise ValueError(
+                "the wake phrase is one to four plain words"
+            )
+
+        return phrase
 
     modules: list[MicModuleConfig] = Field(
         default_factory=list,

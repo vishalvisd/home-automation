@@ -180,6 +180,23 @@ beyond `scripts/install_archive.sh`: the folder is made by the first
 batch. A new system drive finds the sound already on the disk again
 after its first batch.
 
+#### Voice commands
+
+A module that switches things (the appliance, `firmware/appliance`)
+is also listened to for voice commands. The recogniser comes with the
+Python dependencies; its speech model (about 55 MB) does not fit in
+git and is fetched once, into `runtime/voice-model`:
+
+```bash
+bash scripts/install_voice.sh
+```
+
+Without the model everything else runs as before and the page says
+that the recogniser is missing. The spoken names of the outputs and
+the wake phrase are in `runtime/mics.json`; on a new drive the names
+start as "light one", "light two", "fan one", "fan two" and the wake
+phrase as "okay home".
+
 The same part of the page lists who uses the page. Nothing to install.
 `runtime/visitor_names.json` holds the names given to devices there; on
 a new drive they have to be typed again as the devices show up. The

@@ -68,6 +68,10 @@ MIC_STORAGE_DIRECTORY = Path("/dev/shm/home-automation/mics")
 # The port every module calls. The firmware has the Pi's address and
 # this number built in; change both together.
 MIC_LISTEN_PORT = 3334
+# The speech model for voice commands, fetched by
+# scripts/install_voice.sh. Without it voice commands are not available
+# and everything else works.
+VOICE_MODEL_DIRECTORY = RUNTIME_DIRECTORY / "voice-model"
 
 # The home's public internet address: the present one and the last
 # changes. RAM only, by the owner's choice: it survives a backend
