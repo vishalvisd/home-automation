@@ -291,6 +291,10 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   new address that changes something;
   `tests/check_admin_password.py` reads the backend's own list of
   addresses and fails if one is left open.
+- The one exception, by the owner's decision of 26 Dec 2026: the
+  "Smart Switches" tab (`/api/appliance`) asks for no password at all,
+  for its buttons too. See "Appliance and voice command rules". Do not
+  take this as a pattern for other tabs.
 - The page asks at every such click, unless "admin mode" was switched
   on with the password at the top of the page (`AdminGate.jsx`,
   `adminApi.js`; every changing call goes through `adminFetch`). Admin
@@ -479,10 +483,28 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - A module tells the Pi its outputs and switches (frame 6) and the Pi
   tells it "set an output" (frame 18); `mic_protocol.py`,
   `appliance.ino` and `tests/fake_mic_module.py` change together.
-- The outputs' buttons and the voice settings are in the "Over" tab,
-  behind its passphrase like every `/api/mics` address. Do not put
-  them on the Relay Controls tab or behind the admin password without
-  the owner asking.
+- The outputs' buttons and the voice settings are in two places, by
+  the owner's decision of 26 Dec 2026. In the "Over" tab as before,
+  behind its passphrase like every `/api/mics` address. And in a tab
+  of their own, "Smart Switches" (`SmartSwitchesPanel.jsx`,
+  `api/routes/appliance.py`, addresses under `/api/appliance`), which
+  has no password at all: anyone who has the page may switch an
+  output, change the names and the wake phrase, and give or remove
+  the cloud service's key. The owner accepts that. Do not put a
+  password on that tab, and do not move these things elsewhere,
+  without the owner asking.
+- The Smart Switches tab must give no hint that a board hears more
+  than commands. No microphone icon, no live listening, no download,
+  no word of sound, recording or storing, in the page or in what
+  `/api/appliance` answers or refuses. A module without outputs
+  counts as unknown there, so the plain microphone modules never
+  show. Every answer of that file is put together field by field for
+  this reason: never pass on `MicSettings`, the receiver's status or
+  the voice status whole. `tests/check_voice.py` looks for telling
+  words in the answers; keep that check when adding to the tab.
+- Both tabs save through the same code (`appliance.py` calls the
+  functions of `routes/mics.py`), so a rule for a name or the wake
+  phrase holds in both.
 - Voice must never stop the backend or the microphones: without the
   package or the model the rest runs as before and the tab says what
   is missing. The same for the cloud service: it is asked from a
@@ -565,8 +587,8 @@ src/home_automation/
   config/     pydantic settings models and static hardware config
   services/   long-lived services (relays, watering, cameras, upload,
               room microphones, voice commands, who uses the page)
-frontend/src/ React UI (tabs: relays, cameras, live view, recordings,
-              watering, microphones, automations, public IP)
+frontend/src/ React UI (tabs: relays, smart switches, cameras, live view,
+              recordings, watering, microphones, automations, public IP)
 scripts/      Pi setup and update scripts, go2rtc install, LAN camera finder
 automation_templates/  default standalone automation scripts
 downloader/   local Mac/Windows app for the uploaded clips (own venv and UI)

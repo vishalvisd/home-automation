@@ -1374,8 +1374,8 @@ Opening the page on a chosen tab, and the Android app
 
 The page starts on Relay Controls. An address that ends in "?tab=" and a
 tab key starts it on that tab instead: http://<pi>:8000/?tab=live opens
-Live View. The keys are relays, cameras, live, recordings, watering, mics,
-automations and publicip;
+Live View. The keys are relays, switches, cameras, live, recordings,
+watering, mics, automations and publicip;
 any other value is ignored.
 
 The android/ folder holds a small Android app, visd-HA, that shows this
@@ -1445,6 +1445,18 @@ runtime/voice_cloud_key.json.
 POST /api/mics/modules/{id}/outputs/{number}
 GET  /api/mics/voice
 PUT  /api/mics/voice/key
+
+The same outputs and voice settings are also on a tab of their own,
+"Smart Switches" (SmartSwitchesPanel.jsx), which asks for no password
+at all, by the owner's decision: anyone who has the page may switch
+and save there. That tab and its addresses show the switching only,
+nothing else about a module.
+
+GET  /api/appliance
+POST /api/appliance/{id}/outputs/{number}
+PUT  /api/appliance/{id}/names
+PUT  /api/appliance/voice
+PUT  /api/appliance/voice/key
 
 ESP32 module --(calls the Pi, TCP port 3334)--> MicReceiverService
                                                    |
@@ -1716,6 +1728,8 @@ Frontend
 The React UI uses tabbed navigation so the major control areas are not rendered as one long vertical page. The tab order is intentionally:
 
 Relay Controls
+
+Smart Switches
 
 CCTV Cameras
 

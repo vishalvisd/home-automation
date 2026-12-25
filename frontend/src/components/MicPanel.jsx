@@ -29,6 +29,7 @@ import {
   saveMicModule,
   saveMicSettings,
   saveVoiceKey,
+  setMicOutput,
   unlock,
 } from "../services/micApi";
 import { startMicLive } from "../services/micLivePlayer";
@@ -354,6 +355,34 @@ export default function MicPanel({ active }) {
         }
       },
       "Voice settings saved.",
+    );
+  }
+
+  function setOutput(module, number, on) {
+    act(
+      `output-${module.id}-${number}`,
+      async () => {
+        await setMicOutput(module.id, number, on);
+        // The module answers with its new state a moment later; the
+        // fresh look that follows should already show it.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      },
+      `Asked: ${module.output_names[number - 1]} ${on ? "on" : "off"}.`,
+    );
+  }
+
+  function saveOutputNames(module, names, afterwards) {
+    act(
+      `outputs-${module.id}`,
+      async () => {
+        await saveMicModule(module.id, {
+          name: module.name,
+          enabled: module.enabled,
+          output_names: names,
+        });
+        afterwards();
+      },
+      "Names saved. They are listened for from now on.",
     );
   }
 
@@ -1102,7 +1131,8 @@ export default function MicPanel({ active }) {
                     <SwitchOutputs
                       module={module}
                       pending={pending}
-                      act={act}
+                      onSetOutput={setOutput}
+                      onSaveNames={saveOutputNames}
                     />
                   )}
 

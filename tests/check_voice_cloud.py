@@ -48,7 +48,7 @@ from urllib.parse import quote
 import uvicorn
 from fastapi import FastAPI
 
-from home_automation.api.routes import mics
+from home_automation.api.routes import appliance, mics
 from home_automation.config.mic_settings import MicModuleConfig, MicSettings
 from home_automation.services import passphrase_service as passphrase_module
 from home_automation.services import voice_cloud
@@ -895,6 +895,9 @@ class _Quiet:
     def clean(self) -> None:
         pass
 
+    def status(self) -> dict:
+        return {"modules": []}
+
 
 def check_page(work: Path) -> None:
     print("The page")
@@ -913,6 +916,7 @@ def check_page(work: Path) -> None:
 
     app = FastAPI()
     app.include_router(mics.router)
+    app.include_router(appliance.router)
     app.state.mic_settings_service = settings_service
     app.state.mic_passphrase_service = passphrases
     app.state.mic_receiver_service = receiver
@@ -992,6 +996,32 @@ def check_page(work: Path) -> None:
             answer.status_code == 200
             and not keys.is_set()
             and answer.json()["cloud"]["key_set"] is False,
+        )
+
+        # The Smart Switches tab gives the key without any password.
+        answer = call("PUT", "/api/appliance/voice/key", {"key": "bad-two"})
+        check(
+            "in the Smart Switches tab a refused key is not saved either",
+            answer.status_code == 422 and not keys.is_set(),
+            answer.text[:200],
+        )
+        answer = call("PUT", "/api/appliance/voice/key", {"key": "a-good-key-789"})
+        check(
+            "a good key is saved there without a password",
+            answer.status_code == 200
+            and keys.get() == "a-good-key-789"
+            and answer.json()["voice"]["cloud"]["key_set"] is True,
+            answer.text[:200],
+        )
+        check(
+            "and that tab never sends the key back either",
+            "a-good-key-789" not in answer.text
+            and "a-good-key-789" not in call("GET", "/api/appliance").text,
+        )
+        answer = call("PUT", "/api/appliance/voice/key", {"key": ""})
+        check(
+            "an empty key takes it away there too",
+            answer.status_code == 200 and not keys.is_set(),
         )
     finally:
         server.should_exit = True

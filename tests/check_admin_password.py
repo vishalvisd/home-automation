@@ -46,6 +46,7 @@ from fastapi import FastAPI
 
 from home_automation.api import app as app_module
 from home_automation.api.routes import (
+    appliance,
     admin,
     automations,
     cameras,
@@ -78,7 +79,18 @@ OPEN_ON_PURPOSE = {
     # Changing one: the present password is asked for in the body.
     ("POST", "/api/admin/passphrase/change"),
     ("POST", "/api/mics/passphrase/change"),
+    # The Smart Switches tab: no password at all, by the owner's
+    # decision of 26 Dec 2026. Anyone may switch and save there.
+    ("POST", "/api/appliance/x/outputs/x"),
+    ("PUT", "/api/appliance/x/names"),
+    ("PUT", "/api/appliance/voice"),
+    ("PUT", "/api/appliance/voice/key"),
 }
+
+SMART_SWITCHES = sorted(
+    address for address in OPEN_ON_PURPOSE
+    if address[1].startswith("/api/appliance")
+)
 
 # What Tailscale adds to every request it passes on from outside. The
 # checks send it to be treated as a visitor: without it a request from
@@ -165,6 +177,7 @@ def build_app(folder: Path, page_only: bool = False) -> FastAPI:
         app.include_router(system.router)
         app.include_router(public_ip.router)
         app.include_router(mics.router)
+        app.include_router(appliance.router)
         app.include_router(visitors.router)
 
     return app
@@ -334,6 +347,22 @@ def run_checks() -> None:
 
             code, _ = call(method, path, admin="wrong one")
             check(f"wrong password: {method} {path}", code == 401, str(code))
+
+        # --- the one tab without a password ----------------------------
+        # A body no address takes, so nothing is saved or switched.
+        not_saved = {"wake_phrase": "w" * 100}
+        asked = [
+            (method, path)
+            for method, path in SMART_SWITCHES
+            if (method, path) not in addresses
+            or call(method, path, body=not_saved)[0] in (401, 403)
+        ]
+        check(
+            f"the {len(SMART_SWITCHES)} buttons of the Smart Switches tab "
+            "ask for no password",
+            not asked,
+            str(asked),
+        )
 
         check(
             "none of the refused requests reached a relay",

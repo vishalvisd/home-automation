@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Save } from "lucide-react";
 
-import { saveMicModule, setMicOutput } from "../services/micApi";
 
 
 // The outputs of a module that switches things (the appliance): what
 // each is now, a button for on and off, and the name it is called by
-// in a voice command. Shown inside the module's card in the Over tab.
-export function SwitchOutputs({ module, pending, act }) {
+// in a voice command. Shown in the Smart Switches tab, and inside the
+// module's card in the Over tab; each tab does the switching and the
+// saving through its own addresses.
+export function SwitchOutputs({ module, pending, onSetOutput, onSaveNames }) {
   const [typed, setTyped] = useState(null);
 
   const names = typed ?? module.output_names;
@@ -17,31 +18,11 @@ export function SwitchOutputs({ module, pending, act }) {
     && typed.some((name, index) => name !== module.output_names[index]);
 
   function setOutput(number, on) {
-    act(
-      `output-${module.id}-${number}`,
-      async () => {
-        await setMicOutput(module.id, number, on);
-        // The module answers with its new state a moment later; the
-        // fresh look that follows should already show it.
-        await new Promise((resolve) => setTimeout(resolve, 400));
-      },
-      `Asked: ${module.output_names[number - 1]} ${on ? "on" : "off"}.`,
-    );
+    onSetOutput(module, number, on);
   }
 
   function saveNames() {
-    act(
-      `outputs-${module.id}`,
-      async () => {
-        await saveMicModule(module.id, {
-          name: module.name,
-          enabled: module.enabled,
-          output_names: names,
-        });
-        setTyped(null);
-      },
-      "Names saved. They are listened for from now on.",
-    );
+    onSaveNames(module, names, () => setTyped(null));
   }
 
   return (
@@ -156,7 +137,7 @@ export function VoiceBox({ settings, voice, pending, onSave, onSaveKey }) {
               onSave({ voice_enabled: event.target.checked })
             }
           />
-          Listen for them
+          Switched on
         </label>
 
         <label className="flex items-center gap-2">
@@ -280,7 +261,7 @@ export function VoiceBox({ settings, voice, pending, onSave, onSaveKey }) {
               {line.at.slice(11, 19)} "{line.heard}"
               {line.result !== "done" && ` (${line.result})`}
               {line.by === "cloud"
-                && ` · free speech, ${line.sound_seconds} s sent`}
+                && ` · free speech, ${line.sent_seconds ?? line.sound_seconds} s sent`}
               {line.by === "cloud" && line.answer_seconds !== undefined
                 && `, answered in ${line.answer_seconds} s, ${Math.round(line.sure * 100)}% sure`}
             </li>

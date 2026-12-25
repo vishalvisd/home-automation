@@ -8,6 +8,7 @@ import MicPanel from "./components/MicPanel";
 import PublicIpPanel from "./components/PublicIpPanel";
 import RecordingsPanel from "./components/RecordingsPanel";
 import RelayCard from "./components/RelayCard";
+import SmartSwitchesPanel from "./components/SmartSwitchesPanel";
 import SystemBanner from "./components/SystemBanner";
 import WateringPanel from "./components/WateringPanel";
 import { RELAYS } from "./config/relays";
@@ -17,6 +18,10 @@ const TABS = [
   {
     key: "relays",
     label: "Relay Controls",
+  },
+  {
+    key: "switches",
+    label: "Smart Switches",
   },
   {
     key: "cameras",
@@ -130,6 +135,16 @@ export default function App() {
           <p className="mt-6 text-center text-xs text-slate-500">
             Relay state is intentionally not persisted or inferred.
           </p>
+        </div>
+
+        <div
+          className={
+            activeTab === "switches"
+              ? "block"
+              : "hidden"
+          }
+        >
+          <SmartSwitchesPanel active={activeTab === "switches"} />
         </div>
 
         <div

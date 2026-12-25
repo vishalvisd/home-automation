@@ -25,7 +25,10 @@ nothing; a plain microphone module is neither listened to nor
 switchable; a changed name is heard at once; names and wake phrases
 the recogniser does not know are refused; with voice switched off, or
 without the recogniser, nothing is heard and the microphones go on;
-every new address is behind the passphrase of the "Over" tab.
+every new address is behind the passphrase of the "Over" tab; the
+"Smart Switches" tab shows and does the same without any password,
+for the modules that switch things only, and nothing it answers or
+refuses tells of the rest of a module.
 """
 
 import json
@@ -46,6 +49,7 @@ from fastapi import FastAPI
 
 from fake_mic_module import FakeModule
 
+from home_automation.api.routes import appliance as appliance_routes
 from home_automation.api.routes import mics
 from home_automation.services import mic_protocol
 from home_automation.services import passphrase_service as passphrase_module
@@ -501,6 +505,7 @@ def run(work: Path) -> None:
 
         app = FastAPI()
         app.include_router(mics.router)
+        app.include_router(appliance_routes.router)
         app.state.mic_settings_service = settings_service
         app.state.mic_passphrase_service = passphrases
         app.state.mic_receiver_service = receiver
@@ -663,6 +668,198 @@ def run(work: Path) -> None:
             and answer["wake_phrase"] == "hello home"
             and len(answer["heard"]) >= 4,
             str(answer)[:200],
+        )
+
+        print("The Smart Switches tab")
+
+        # Words that would tell of the rest of a module.
+        hidden = (
+            "mic", "sound", "record", "listen", "stored", "passphrase",
+            "keep_minutes", "opus", "ram_limit",
+        )
+
+        def tells(text: str) -> list[str]:
+            return [word for word in hidden if word in text.lower()]
+
+        answer = client.get("/api/appliance")
+        told = answer.json()
+        check(
+            "the tab is open, and shows the module that switches things only",
+            answer.status_code == 200
+            and [board["id"] for board in told["boards"]]
+            == ["esp32-switch-test"],
+            answer.text[:200],
+        )
+        board = told["boards"][0]
+        check(
+            "with its outputs, their names and states, and the wall switches",
+            board["name"] == "Bedroom"
+            and board["connected"] is True
+            and board["output_names"]
+            == ["lamp", "light two", "fan one", "fan two"]
+            and len(board["output_states"]) == 4
+            and len(board["switch_states"]) == 4,
+            str(board),
+        )
+        check(
+            "and the voice settings and the heard commands",
+            told["settings"]
+            == {
+                "voice_enabled": True,
+                "wake_phrase": "hello home",
+                "voice_cloud_enabled": True,
+            }
+            and told["voice"]["available"] is True
+            and len(told["voice"]["heard"]) >= 4,
+            str(told["settings"]),
+        )
+        check(
+            "nothing in it tells of the rest: no other module, no such word",
+            "esp32-mic-plain" not in answer.text and not tells(answer.text),
+            str(tells(answer.text)),
+        )
+
+        appliance.switched.clear()
+        answer = client.post(
+            "/api/appliance/esp32-switch-test/outputs/3", json={"on": True}
+        )
+        check(
+            "its button switches the output, without any password",
+            answer.status_code == 200
+            and wait_for(
+                lambda: (appliance.take_settings() or True)
+                and appliance.switched == [(3, True)]
+            ),
+            f"{answer.status_code} {appliance.switched}",
+        )
+        check(
+            "an output that is not there is refused",
+            client.post(
+                "/api/appliance/esp32-switch-test/outputs/9", json={"on": True}
+            ).status_code == 409,
+        )
+
+        strangers = [
+            client.post(
+                "/api/appliance/esp32-mic-plain/outputs/1", json={"on": True}
+            ),
+            client.post(
+                "/api/appliance/esp32-nobody/outputs/1", json={"on": True}
+            ),
+            client.put(
+                "/api/appliance/esp32-mic-plain/names", json={"output_names": []}
+            ),
+            client.put(
+                "/api/appliance/esp32-nobody/names", json={"output_names": []}
+            ),
+        ]
+        check(
+            "a module that switches nothing counts as unknown, like one "
+            "that does not exist",
+            all(answer.status_code == 404 for answer in strangers)
+            and strangers[0].text.replace("esp32-mic-plain", "esp32-nobody")
+            == strangers[1].text,
+            str([answer.status_code for answer in strangers]),
+        )
+
+        answer = client.put(
+            "/api/appliance/esp32-switch-test/names",
+            json={
+                "output_names": ["Kitchen Lamp", "light two", "fan one", "fan  two"]
+            },
+        )
+        kept = settings_service.get().module("esp32-switch-test")
+        check(
+            "the names can be changed there, and the rest of the module stays",
+            answer.status_code == 200
+            and kept.output_names
+            == ["kitchen lamp", "light two", "fan one", "fan two"]
+            and kept.name == "Bedroom"
+            and kept.enabled is True
+            and answer.json()["boards"][0]["output_names"][0] == "kitchen lamp",
+            answer.text[:200],
+        )
+
+        refusals = [
+            client.put(
+                "/api/appliance/esp32-switch-test/names",
+                json={"output_names": names},
+            )
+            for names in (
+                ["tubelight", "light two", "fan one", "fan two"],
+                ["lamp", "fan one"],
+                ["lamp", "lamp", "fan one", "fan two"],
+                ["light 1", "light two", "fan one", "fan two"],
+            )
+        ] + [
+            client.put("/api/appliance/voice", json={"wake_phrase": phrase})
+            for phrase in ("hey visd", "home 2", "")
+        ]
+        check(
+            "names and a wake phrase that cannot be are refused, and "
+            "nothing is changed",
+            all(answer.status_code == 422 for answer in refusals)
+            and settings_service.get().module("esp32-switch-test").output_names[0]
+            == "kitchen lamp"
+            and settings_service.get().wake_phrase == "hello home",
+            str([answer.status_code for answer in refusals]),
+        )
+        check(
+            "the refusals tell nothing of the rest either",
+            # A refusal repeats the name it was asked about.
+            not any(
+                tells(answer.text.replace("esp32-mic-plain", ""))
+                for answer in refusals + strangers
+            ),
+            str([answer.text for answer in refusals if tells(answer.text)]),
+        )
+
+        answer = client.put(
+            "/api/appliance/voice", json={"wake_phrase": "Okay  Home"}
+        )
+        check(
+            "the wake phrase can be changed there",
+            answer.status_code == 200
+            and settings_service.get().wake_phrase == "okay home"
+            and answer.json()["settings"]["wake_phrase"] == "okay home",
+            answer.text[:200],
+        )
+        answer = client.put(
+            "/api/appliance/voice", json={"voice_cloud_enabled": False}
+        )
+        now = settings_service.get()
+        check(
+            "one voice setting is saved without touching the others",
+            answer.status_code == 200
+            and now.voice_cloud_enabled is False
+            and now.voice_enabled is True
+            and now.wake_phrase == "okay home"
+            and now.keep_minutes == 120
+            and now.enabled is True,
+            answer.text[:200],
+        )
+        check(
+            "without the cloud part the key's address says so, in plain words",
+            client.put(
+                "/api/appliance/voice/key", json={"key": "x"}
+            ).status_code == 503,
+        )
+
+        # As it was before this part, for the checks that follow.
+        client.put(
+            "/api/appliance/voice",
+            json={"wake_phrase": "hello home", "voice_cloud_enabled": True},
+        )
+        client.put(
+            "/api/appliance/esp32-switch-test/names",
+            json={"output_names": ["lamp", "light two", "fan one", "fan two"]},
+        )
+        check(
+            "the Over tab still shows and saves the same things",
+            client.get("/api/mics/voice", headers=key).json()["wake_phrase"]
+            == "hello home"
+            and settings_service.get().module("esp32-switch-test").output_names[0]
+            == "lamp",
         )
 
         print("Switched off, or without the recogniser")

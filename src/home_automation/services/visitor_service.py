@@ -26,6 +26,7 @@ TAB_NAMES = {
     "recordings": "Recordings",
     "watering": "Panel Cleaning and Plant Watering",
     "mics": "Over",
+    "switches": "Smart Switches",
     "automations": "Automations",
     "publicip": "Public IP",
 }
@@ -677,6 +678,28 @@ class VisitorService:
 
         if method == "PUT" and path == "/api/mics/voice/key":
             return "Changed the key of the voice service (Over tab)"
+
+        if method == "PUT" and path == "/api/appliance/voice/key":
+            return "Changed the key of the voice service (Smart Switches tab)"
+
+        if method == "PUT" and path == "/api/appliance/voice":
+            return "Saved the voice settings (Smart Switches tab)"
+
+        board = re.fullmatch(
+            r"/api/appliance/([^/]+)/(outputs/(\d+)|names)", path
+        )
+
+        if method == "POST" and board and board.group(3):
+            return (
+                f"Switched output {board.group(3)} of the board "
+                f"{board.group(1)} (Smart Switches tab)"
+            )
+
+        if method == "PUT" and board and board.group(2) == "names":
+            return (
+                f"Saved the output names of the board {board.group(1)} "
+                "(Smart Switches tab)"
+            )
 
         switched = re.fullmatch(
             r"/api/mics/modules/([^/]+)/outputs/(\d+)", path

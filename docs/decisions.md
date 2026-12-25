@@ -850,6 +850,18 @@ find the start and end of a request (`voice_clip.py`), and the
 outputs' names: names that differ in more than "one" and "two" are
 understood better.
 
+### A tab of its own, without a password (26 Dec 2026)
+
+| Decision | Why |
+|---|---|
+| The appliance gets its own tab, "Smart Switches": outputs, wall switches, spoken names, voice settings, heard commands | Owner: the "Over" tab is for the room sound, not for switching |
+| That tab has no password at all, neither the "Over" passphrase nor the admin one, for its buttons too | Owner: "anyone, even if he is not admin, can operate it". Accepted with it, said by the assistant once: anyone who has the page's internet address can switch the outputs, change the wake phrase and the names, and replace or remove the Gemini key |
+| The tab gives no hint of the microphone's other use: no microphone icon, no live listening, no download, no word of recording | Owner |
+| The "Over" tab stays as it is, the appliance and its outputs included | Owner |
+| The tab's name "Smart Switches", its bulb icon, its place after Relay Controls, the address `/api/appliance` | Assistant's choices |
+| What `/api/appliance` answers is put together field by field, and a module without outputs counts as unknown there | Assistant: so that nothing else about a module can leak through the open addresses |
+| The Gemini key is never shown in that tab either, only "Key is set" | Agreed with the owner |
+
 Open, not decided: fan speed; the enclosure's material; whether the
 appliance's sound should be left out of the recording.
 

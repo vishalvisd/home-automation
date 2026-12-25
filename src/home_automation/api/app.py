@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from home_automation.api.routes import (
     admin,
+    appliance,
     automations,
     cameras,
     health,
@@ -533,6 +534,7 @@ def create_app() -> FastAPI:
     application.include_router(system.router)
     application.include_router(public_ip.router)
     application.include_router(mics.router)
+    application.include_router(appliance.router)
     application.include_router(visitors.router)
     # Notes who calls the Pi and what they press (VisitorService).
     application.add_middleware(VisitorMiddleware)
