@@ -205,3 +205,21 @@ To check on the board: it joins the Wi-Fi and shows up in the "Over"
 tab; the tab's buttons switch each output; the microphone is heard
 live; a spoken command switches; the outputs stay as they were through
 an update over Wi-Fi.
+
+## On the board, 25 Dec 2026
+
+With `firmware/appliance` ("appliance-2"), tried by the owner:
+
+- It joins the Wi-Fi and shows up in the "Over" tab; the tab's buttons
+  switch the outputs.
+- Voice commands switch, from near and from the far side of the room,
+  off the mains (by USB) and on the mains.
+- All four outputs switch a 15 W LED bulb on the mains, and all four
+  wall switches work by the rule.
+- On the two heavy outputs (3 and 4) the LED bulb glows very dimly
+  when off. That is the damper: its capacitor lets about 7 mA pass at
+  230 V. Expected, and told beforehand; LED lamps belong on outputs 1
+  and 2.
+
+Not tried yet: a fan on a heavy output, heat, the outputs holding
+through an update over Wi-Fi.

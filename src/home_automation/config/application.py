@@ -73,6 +73,11 @@ MIC_LISTEN_PORT = 3334
 # and everything else works.
 VOICE_MODEL_DIRECTORY = RUNTIME_DIRECTORY / "voice-model"
 
+# The key of the cloud service that understands freely spoken requests
+# (voice_cloud.py). Given in the page, readable by its owner only,
+# never shown again.
+VOICE_CLOUD_KEY_FILE = RUNTIME_DIRECTORY / "voice_cloud_key.json"
+
 # The home's public internet address: the present one and the last
 # changes. RAM only, by the owner's choice: it survives a backend
 # restart and is lost when the Pi restarts or loses power.

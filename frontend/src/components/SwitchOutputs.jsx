@@ -128,10 +128,15 @@ export function SwitchOutputs({ module, pending, act }) {
 }
 
 
-// Voice commands: on or off, the wake phrase, and the last commands
-// the Pi heard. Shown once, when some module switches things.
-export function VoiceBox({ settings, voice, pending, onSave }) {
+// Voice commands: on or off, the wake phrase, free speech through the
+// cloud service, and the last commands the Pi heard. Shown once, when
+// some module switches things.
+export function VoiceBox({ settings, voice, pending, onSave, onSaveKey }) {
   const [typed, setTyped] = useState(null);
+  const [key, setKey] = useState("");
+
+  const cloud = voice?.cloud;
+  const cloudOn = settings.voice_cloud_enabled !== false;
 
   const phrase = typed ?? settings.wake_phrase ?? "";
   const enabled = settings.voice_enabled !== false;
@@ -188,16 +193,96 @@ export function VoiceBox({ settings, voice, pending, onSave }) {
 
       <p className="mt-3 text-xs text-slate-500">
         Say "{settings.wake_phrase} switch on light one", or
-        "turn off" and the name of an output. The Pi does the
-        listening; nothing leaves the house.
+        "turn off" and the name of an output. These fixed sentences
+        the Pi understands by itself; nothing leaves the house for
+        them.
       </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-coffee/15 pt-4">
+        <span className="font-semibold text-slate-900">Free speech</span>
+
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={cloudOn}
+            disabled={pending !== null}
+            onChange={(event) =>
+              onSave({ voice_cloud_enabled: event.target.checked })
+            }
+          />
+          Understand any wording
+        </label>
+
+        <span
+          className={`rounded-full px-3 py-1 ${
+            cloud?.key_set
+              ? "bg-emerald-100 text-emerald-700"
+              : "bg-amber-100 text-amber-700"
+          }`}
+        >
+          {cloud?.key_set ? "Key is set" : "No key yet"}
+        </span>
+
+        <label className="flex items-center gap-2">
+          {cloud?.key_set ? "New key" : "Key"}
+          <input
+            type="password"
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+            autoComplete="off"
+            maxLength={300}
+            className="w-40 rounded-lg border border-coffee/30 bg-ivory px-2 py-1"
+          />
+        </label>
+
+        <button
+          type="button"
+          onClick={() => onSaveKey(key.trim(), () => setKey(""))}
+          disabled={pending !== null || key.trim() === ""}
+          className="flex items-center gap-2 rounded-lg bg-coffee px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+        >
+          <Save size={14} />
+          Save key
+        </button>
+
+        {cloud?.key_set && (
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm("Remove the key? Only the fixed sentences work then.")) {
+                onSaveKey("");
+              }
+            }}
+            disabled={pending !== null}
+            className="rounded-lg border border-coffee/30 px-3 py-1.5 font-semibold text-slate-700 disabled:opacity-50"
+          >
+            Remove key
+          </button>
+        )}
+      </div>
+
+      <p className="mt-3 text-xs text-slate-500">
+        After "{settings.wake_phrase}" say it any way, in English,
+        Hindi or both: "put the first light on", "दोनों पंखे बंद कर
+        दो". Only those few seconds are sent to Google (Gemini), which
+        may use them to improve its service. The key is a free Gemini
+        API key; it is kept on the Pi and never shown again.
+      </p>
+
+      {cloudOn && cloud?.key_set && cloud.last_error && (
+        <p className="mt-2 text-xs text-amber-700">{cloud.last_error}</p>
+      )}
 
       {heard.length > 0 && (
         <ul className="mt-3 grid gap-1 text-xs text-slate-600">
-          {heard.slice(0, 5).map((line, index) => (
+          {heard.slice(0, 6).map((line, index) => (
             <li key={`${line.at}-${index}`}>
               {line.at.slice(11, 19)} "{line.heard}"
               {line.result !== "done" && ` (${line.result})`}
+              {line.by === "cloud"
+                && ` · free speech, ${line.sound_seconds} s sent`}
+              {line.by === "cloud" && line.answer_seconds !== undefined
+                && `, answered in ${line.answer_seconds} s, ${Math.round(line.sure * 100)}% sure`}
             </li>
           ))}
         </ul>

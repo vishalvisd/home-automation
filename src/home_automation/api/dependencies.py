@@ -230,3 +230,16 @@ def get_voice_service(
     start: the microphones work without it."""
 
     return getattr(request.app.state, "voice_service", None)
+
+
+def get_voice_cloud(request: Request):
+    """The cloud service for freely spoken requests and the keeper of
+    its key, or None when voice commands did not start."""
+
+    cloud = getattr(request.app.state, "voice_cloud", None)
+    keys = getattr(request.app.state, "voice_cloud_keys", None)
+
+    if cloud is None or keys is None:
+        return None
+
+    return cloud, keys

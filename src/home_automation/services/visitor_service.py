@@ -675,6 +675,9 @@ class VisitorService:
                 else "Gave a wrong passphrase on the Over tab"
             )
 
+        if method == "PUT" and path == "/api/mics/voice/key":
+            return "Changed the key of the voice service (Over tab)"
+
         switched = re.fullmatch(
             r"/api/mics/modules/([^/]+)/outputs/(\d+)", path
         )

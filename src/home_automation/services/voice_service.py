@@ -13,6 +13,17 @@ from zoneinfo import ZoneInfo
 
 from home_automation.config.mic_settings import MicSettings
 from home_automation.services.mic_protocol import SAMPLE_RATE
+from home_automation.services.voice_clip import (
+    BYTES_PER_SECOND,
+    FreeSpeech,
+    SoundMemory,
+    as_wav,
+    louder,
+)
+from home_automation.services.voice_cloud import (
+    CloudError,
+    CloudListener,
+)
 
 
 LOGGER = logging.getLogger("home_automation")
@@ -34,6 +45,11 @@ ARMED_SECONDS = 8.0
 # How many heard commands are remembered for the page, in memory only.
 HEARD_KEPT = 20
 
+# Freely spoken requests waiting for the cloud service. More than this
+# and the newest is not sent: an answer that comes late is worth
+# nothing.
+ASKS_WAITING = 2
+
 # The words a command is made of, besides the output's name.
 ON_WORDS = ("switch on", "turn on")
 OFF_WORDS = ("switch off", "turn off")
@@ -50,6 +66,11 @@ class Recogniser(Protocol):
         """Take some sound (16-bit, 16000 a second, mono). When a
         spoken stretch has just ended, the words that were recognised
         in it; otherwise None."""
+
+    def partial(self) -> str:
+        """The words made out so far in the stretch being spoken. A
+        recogniser may leave this out; freely spoken requests are then
+        only caught after the wake phrase alone."""
 
 
 class RecogniserMaker(Protocol):
@@ -77,6 +98,11 @@ class _VoskRecogniser:
             return None
 
         return json.loads(self._recogniser.Result()).get("text", "")
+
+    def partial(self) -> str:
+        return json.loads(self._recogniser.PartialResult()).get(
+            "partial", ""
+        )
 
 
 class VoskMaker:
@@ -188,6 +214,23 @@ class _Ear:
         self.waiting = bytearray()
         self.armed_until = 0.0
 
+        # For freely spoken requests (the cloud service): the last
+        # seconds of sound, the request being followed, and what the
+        # recogniser made out since its wake phrase.
+        self.memory = SoundMemory()
+        self.free: FreeSpeech | None = None
+        self.wake_taken = False
+        self.since_wake: list[str] = []
+        self.partial_length = 0
+
+    def has_wake(self, text: str) -> bool:
+        return (
+            re.search(
+                rf"(?<!\S){re.escape(self.wake_phrase)}(?!\S)", text
+            )
+            is not None
+        )
+
     def command_in(self, text: str) -> tuple[str, int, bool] | None:
         padded = f" {text} "
 
@@ -214,9 +257,18 @@ class VoiceService:
     phrase and the commands, so it does not write down what is said in
     the room; only heard commands are remembered, a few, in memory.
 
+    With a cloud service (voice_cloud.py) a request may also be spoken
+    freely, in any words, after the wake phrase. The Pi still hears
+    the wake phrase by itself; it then cuts out the request that
+    follows (voice_clip.py) and sends only that to the service, from a
+    second thread, so that waiting for the answer never holds the
+    listening up. One of the fixed sentences is still acted on at
+    once, on the Pi, and is not sent.
+
     It must never disturb the rest: without the recogniser or its
     model it does nothing and says why, and when the Pi is behind it
-    drops sound instead of holding anything up.
+    drops sound instead of holding anything up. Without the service,
+    its key or the internet the fixed sentences still work.
     """
 
     def __init__(
@@ -225,11 +277,13 @@ class VoiceService:
         set_output: Callable[[str, int, bool], None],
         maker: RecogniserMaker,
         clock: Callable[[], float] = time.monotonic,
+        cloud: CloudListener | None = None,
     ) -> None:
         self._settings = settings.model_copy(deep=True)
         self._set_output = set_output
         self._maker = maker
         self._clock = clock
+        self._cloud = cloud
 
         self._lock = RLock()
         self._stop_event = Event()
@@ -243,6 +297,15 @@ class VoiceService:
         self._retry_at = 0.0
         self._dropped_frames = 0
         self._heard: deque[dict] = deque(maxlen=HEARD_KEPT)
+
+        # Freely spoken requests on their way to the cloud service:
+        # (module, its output names, the sound as a WAV file, seconds).
+        self._asks: queue.Queue[tuple[str, list[str], bytes, float]] = (
+            queue.Queue(ASKS_WAITING)
+        )
+        self._cloud_thread: Thread | None = None
+        self._cloud_asked = 0
+        self._cloud_error: str | None = None
 
     # ------------------------------------------------------------------
     # Public interface
@@ -261,15 +324,25 @@ class VoiceService:
             )
             self._thread.start()
 
+            if self._cloud is not None:
+                self._cloud_thread = Thread(
+                    target=self._run_cloud,
+                    name="voice-cloud",
+                    daemon=True,
+                )
+                self._cloud_thread.start()
+
     def stop(self) -> None:
         self._stop_event.set()
 
         with self._lock:
-            thread = self._thread
+            threads = [self._thread, self._cloud_thread]
             self._thread = None
+            self._cloud_thread = None
 
-        if thread is not None:
-            thread.join(timeout=5)
+        for thread in threads:
+            if thread is not None:
+                thread.join(timeout=5)
 
     def apply_settings(self, settings: MicSettings) -> None:
         """Take over settings that were just saved from the page. A
@@ -322,7 +395,24 @@ class VoiceService:
                 ),
                 "dropped_frames": self._dropped_frames,
                 "heard": list(self._heard),
+                # Freely spoken requests, understood by the cloud
+                # service.
+                "cloud": {
+                    "enabled": settings.voice_cloud_enabled,
+                    "key_set": self._cloud_ready(),
+                    "asked": self._cloud_asked,
+                    "last_error": self._cloud_error,
+                },
             }
+
+    def _cloud_ready(self) -> bool:
+        if self._cloud is None:
+            return False
+
+        try:
+            return bool(self._cloud.ready())
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------
     # The listening thread
@@ -357,10 +447,217 @@ class VoiceService:
         sound = bytes(ear.waiting)
         ear.waiting.clear()
 
+        ear.memory.add(sound)
         text = ear.recogniser.accept(sound)
 
         if text:
             self._understand(module_id, ear, text)
+
+        self._follow_free_speech(module_id, ear, text)
+
+    def _follow_free_speech(
+        self,
+        module_id: str,
+        ear: _Ear,
+        ended: str | None,
+    ) -> None:
+        """Catch a freely spoken request after the wake phrase and
+        hand it to the cloud service. `ended`: the words of a stretch
+        that has just ended, None while one goes on."""
+
+        with self._lock:
+            wanted = self._settings.voice_cloud_enabled
+
+        if not wanted or not self._cloud_ready():
+            ear.free = None
+            ear.wake_taken = False
+            return
+
+        if ended is None:
+            partial = self._partial_of(ear)
+            heard = partial
+        else:
+            partial = ""
+            heard = ended
+
+        # The recogniser making out more words counts as speech.
+        more_words = len(partial) > ear.partial_length
+        ear.partial_length = len(partial)
+
+        if ear.free is None:
+            if ear.has_wake(heard) and not ear.wake_taken:
+                ear.free = FreeSpeech(ear.memory)
+                ear.since_wake = [heard]
+                ear.wake_taken = True
+
+            if ended is not None:
+                # The stretch is over: the next wake phrase is a new one.
+                ear.wake_taken = False
+
+            return
+
+        if ended is not None:
+            ear.since_wake.append(ended)
+            ear.wake_taken = False
+
+        found = ear.free.step(ear.memory, more_words)
+
+        if found is None:
+            return
+
+        speech = ear.free
+        ear.free = None
+
+        if found == FreeSpeech.GONE:
+            return
+
+        said = " ".join([*ear.since_wake, partial])
+
+        if ear.command_in(said) is not None:
+            # One of the fixed sentences: acted on here, on the Pi,
+            # and not sent anywhere.
+            return
+
+        start, end = found
+        sound = ear.memory.cut(start, end)
+
+        if not sound:
+            return
+
+        LOGGER.info(
+            "Voice commands: a freely spoken request at %s, %.1f s "
+            "(speech %.1f s, louder than %.0f counted as speech)",
+            module_id,
+            len(sound) / BYTES_PER_SECOND,
+            speech.speech_seconds,
+            speech.loud_above,
+        )
+
+        with self._lock:
+            module = self._settings.module(module_id)
+
+        if module is None:
+            return
+
+        try:
+            self._asks.put_nowait(
+                (
+                    module_id,
+                    list(module.output_names),
+                    as_wav(louder(sound)),
+                    len(sound) / BYTES_PER_SECOND,
+                )
+            )
+        except queue.Full:
+            self._note(
+                module_id,
+                "(spoken freely)",
+                "not sent: the service is still busy with the last ones",
+                by="cloud",
+            )
+
+    @staticmethod
+    def _partial_of(ear: _Ear) -> str:
+        partial = getattr(ear.recogniser, "partial", None)
+
+        return partial() if partial is not None else ""
+
+    # ------------------------------------------------------------------
+    # The thread that asks the cloud service
+    # ------------------------------------------------------------------
+
+    def _run_cloud(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                module_id, names, wav, seconds = self._asks.get(timeout=0.5)
+            except queue.Empty:
+                continue
+
+            try:
+                self._ask_cloud(module_id, names, wav, seconds)
+            except Exception:
+                LOGGER.exception(
+                    "Voice commands: asking the cloud service failed"
+                )
+
+    def _ask_cloud(
+        self,
+        module_id: str,
+        names: list[str],
+        wav: bytes,
+        seconds: float,
+    ) -> None:
+        details = {"by": "cloud", "sound_seconds": round(seconds, 1)}
+
+        try:
+            answer = self._cloud.ask(wav, names)
+        except CloudError as error:
+            with self._lock:
+                self._cloud_error = str(error)
+
+            LOGGER.warning("Voice commands: the cloud service: %s", error)
+            self._note(
+                module_id,
+                "(spoken freely)",
+                f"not understood: {error}",
+                **details,
+            )
+            return
+
+        with self._lock:
+            self._cloud_asked += 1
+            self._cloud_error = None
+
+        details["sure"] = round(answer.sure, 2)
+        details["answer_seconds"] = round(answer.seconds, 2)
+
+        if not answer.actions:
+            LOGGER.info(
+                "Voice commands: the request at %s was no command "
+                "(sure %.2f, answered in %.2f s)",
+                module_id,
+                answer.sure,
+                answer.seconds,
+            )
+            self._note(module_id, "(spoken freely)", "no command", **details)
+            return
+
+        problems: list[str] = []
+
+        for number, on in answer.actions:
+            try:
+                self._set_output(module_id, number, on)
+            except Exception as error:
+                problems.append(str(error))
+
+        did = "done" if not problems else f"not done: {problems[0]}"
+
+        LOGGER.info(
+            "Voice command at %s, spoken freely: \"%s\" (%s, sure "
+            "%.2f, answered in %.2f s)",
+            module_id,
+            answer.understood,
+            did,
+            answer.sure,
+            answer.seconds,
+        )
+        self._note(module_id, answer.understood, did, **details)
+
+    def _note(self, module_id: str, heard: str, result: str, **more) -> None:
+        """Remember a heard command for the page, in memory only."""
+
+        with self._lock:
+            self._heard.appendleft(
+                {
+                    "at": datetime.now(LOCAL_TIME_ZONE).isoformat(
+                        timespec="seconds"
+                    ),
+                    "module": module_id,
+                    "heard": heard,
+                    "result": result,
+                    **more,
+                }
+            )
 
     def _ear_for(self, module_id: str) -> _Ear | None:
         """The recogniser for this module, made anew when the wake
@@ -466,16 +763,4 @@ class VoiceService:
             "Voice command at %s: \"%s\" (%s)", module_id, phrase, did
         )
 
-        with self._lock:
-            self._heard.appendleft(
-                {
-                    "at": datetime.now(LOCAL_TIME_ZONE).isoformat(
-                        timespec="seconds"
-                    ),
-                    "module": module_id,
-                    "heard": phrase,
-                    "output": number,
-                    "on": on,
-                    "result": did,
-                }
-            )
+        self._note(module_id, phrase, did, output=number, on=on)

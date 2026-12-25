@@ -1433,8 +1433,18 @@ scripts/install_voice.sh. The outputs' buttons, their spoken names and
 the wake phrase are on the Microphones tab. Decisions are in
 docs/decisions.md, "Voice-controlled wall switches".
 
+A request may also be spoken freely after the wake phrase ("okay home,
+put the first light on", in English, Hindi or both). The Pi cuts those
+few seconds out of the sound (voice_clip.py) and asks a cloud service,
+Google's Gemini Decision 2, which output is meant and what to do
+(voice_cloud.py). Nothing is sent without the wake phrase, without a
+key, or with the switch in the tab off; the fixed sentences never
+leave the house. The key is typed on the Microphones tab and kept in
+runtime/voice_cloud_key.json.
+
 POST /api/mics/modules/{id}/outputs/{number}
 GET  /api/mics/voice
+PUT  /api/mics/voice/key
 
 ESP32 module --(calls the Pi, TCP port 3334)--> MicReceiverService
                                                    |

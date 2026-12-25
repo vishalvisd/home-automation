@@ -197,6 +197,13 @@ the wake phrase are in `runtime/mics.json`; on a new drive the names
 start as "light one", "light two", "fan one", "fan two" and the wake
 phrase as "okay home".
 
+Freely spoken requests need a key of Google's Gemini service, which
+is free: sign in at `aistudio.google.com`, choose "Get API key" and
+make one. Type it into the page, on the Microphones tab under "Free
+speech", and save. It is kept in `runtime/voice_cloud_key.json`, so
+on a new drive it has to be typed again; until then only the fixed
+sentences work and nothing is sent anywhere.
+
 The same part of the page lists who uses the page. Nothing to install.
 `runtime/visitor_names.json` holds the names given to devices there; on
 a new drive they have to be typed again as the devices show up. The

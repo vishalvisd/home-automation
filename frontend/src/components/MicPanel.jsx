@@ -28,6 +28,7 @@ import {
   restartMicModule,
   saveMicModule,
   saveMicSettings,
+  saveVoiceKey,
   unlock,
 } from "../services/micApi";
 import { startMicLive } from "../services/micLivePlayer";
@@ -353,6 +354,20 @@ export default function MicPanel({ active }) {
         }
       },
       "Voice settings saved.",
+    );
+  }
+
+  function saveKey(key, afterwards) {
+    act(
+      "voice-key",
+      async () => {
+        setVoice(await saveVoiceKey(key));
+
+        if (afterwards) {
+          afterwards();
+        }
+      },
+      key ? "The service took the key. It is saved." : "Key removed.",
     );
   }
 
@@ -846,6 +861,7 @@ export default function MicPanel({ active }) {
               voice={voice}
               pending={pending}
               onSave={saveVoice}
+              onSaveKey={saveKey}
             />
           )}
 

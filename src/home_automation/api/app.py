@@ -36,6 +36,7 @@ from home_automation.config.application import (
     MIC_PASSPHRASE_FILE,
     MIC_SETTINGS_FILE,
     MIC_STORAGE_DIRECTORY,
+    VOICE_CLOUD_KEY_FILE,
     VOICE_MODEL_DIRECTORY,
     OLD_AUTOMATION_PASSPHRASE_FILE,
     PUBLIC_IP_SETTINGS_FILE,
@@ -72,6 +73,10 @@ from home_automation.services.mic_disk_copy import MicDiskCopy
 from home_automation.services.mic_receiver_service import MicReceiverService
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
+from home_automation.services.voice_cloud import (
+    CloudKeyService,
+    GeminiDecision,
+)
 from home_automation.services.voice_service import VoiceService, VoskMaker
 from home_automation.services.passphrase_service import PassphraseService
 from home_automation.services.public_ip_service import PublicIpService
@@ -380,11 +385,18 @@ def _start_voice(
     module sends sound.
     """
 
+    # Freely spoken requests are understood by a cloud service, once
+    # its key has been given in the page; without the key nothing is
+    # ever sent.
+    voice_cloud_keys = CloudKeyService(VOICE_CLOUD_KEY_FILE)
+    voice_cloud = GeminiDecision(voice_cloud_keys)
+
     try:
         voice_service = VoiceService(
             mic_settings_service.get(),
             mic_receiver_service.set_output,
             VoskMaker(VOICE_MODEL_DIRECTORY),
+            cloud=voice_cloud,
         )
         voice_service.start()
     except Exception:
@@ -397,6 +409,8 @@ def _start_voice(
     mic_receiver_service.set_settings_listener(voice_service.apply_settings)
     mic_receiver_service.set_sound_tap(voice_service.take_sound)
     app.state.voice_service = voice_service
+    app.state.voice_cloud = voice_cloud
+    app.state.voice_cloud_keys = voice_cloud_keys
 
 
 def _start_public_ip(app: FastAPI) -> PublicIpService | None:

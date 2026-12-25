@@ -209,6 +209,22 @@ export async function getVoiceStatus() {
 }
 
 
+// Give the key of the cloud service that understands freely spoken
+// requests; an empty one takes it away. The Pi tries a new key with
+// the service first, and never sends it back.
+export async function saveVoiceKey(key) {
+  const response = await fetch("/api/mics/voice/key", {
+    method: "PUT",
+    headers: guardHeaders({
+      "Content-Type": "application/json",
+    }),
+    body: JSON.stringify({ key }),
+  });
+
+  return handleResponse(response);
+}
+
+
 export async function removeMicModule(moduleId) {
   const response = await fetch(`/api/mics/modules/${moduleId}`, {
     method: "DELETE",

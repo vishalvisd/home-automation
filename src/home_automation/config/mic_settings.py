@@ -136,6 +136,13 @@ class MicSettings(BaseModel):
     # the page still work.
     voice_enabled: bool = True
 
+    # Also understand requests spoken freely, in any words, after the
+    # wake phrase: the few seconds of the request are sent to a cloud
+    # service (voice_cloud.py). Only with a key of the service, which
+    # is given in the page. Off, nothing ever leaves the house and
+    # only the fixed sentences work.
+    voice_cloud_enabled: bool = True
+
     # What a voice command starts with. Plain English words only: the
     # recogniser knows no made-up words.
     wake_phrase: str = "okay home"

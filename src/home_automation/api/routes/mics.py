@@ -24,6 +24,7 @@ from home_automation.api.dependencies import (
     get_mic_receiver_service,
     get_mic_settings_service,
     get_mic_store_service,
+    get_voice_cloud,
     get_voice_service,
 )
 from home_automation.config.mic_settings import MicSettings
@@ -42,6 +43,7 @@ from home_automation.services.mic_receiver_service import (
 )
 from home_automation.services.mic_settings_service import MicSettingsService
 from home_automation.services.mic_store_service import MicStoreService
+from home_automation.services.voice_cloud import CloudError
 from home_automation.services.voice_service import VoiceService
 from home_automation.services.passphrase_service import (
     InvalidPassphraseError,
@@ -105,6 +107,11 @@ VoiceDependency = Annotated[
     Depends(get_voice_service),
 ]
 
+VoiceCloudDependency = Annotated[
+    tuple | None,
+    Depends(get_voice_cloud),
+]
+
 
 class PassphraseBody(BaseModel):
     passphrase: str
@@ -126,6 +133,7 @@ class GeneralSettingsUpdate(BaseModel):
     # Voice commands. Left out, they stay as they are.
     voice_enabled: bool | None = None
     wake_phrase: str | None = Field(default=None, max_length=60)
+    voice_cloud_enabled: bool | None = None
 
 
 class ModuleUpdate(BaseModel):
@@ -321,6 +329,9 @@ def save_settings(
     if given["wake_phrase"] is None:
         given["wake_phrase"] = current.wake_phrase
 
+    if given["voice_cloud_enabled"] is None:
+        given["voice_cloud_enabled"] = current.voice_cloud_enabled
+
     try:
         settings = MicSettings.model_validate(
             {
@@ -456,6 +467,48 @@ def voice_status(
             ),
             "heard": [],
         }
+
+    return voice.status()
+
+
+class CloudKeyBody(BaseModel):
+    # Empty takes the key away.
+    key: str = Field(default="", max_length=300)
+
+
+@router.put("/voice/key", dependencies=[PassphraseRequired])
+def save_voice_key(
+    body: CloudKeyBody,
+    voice: VoiceDependency,
+    cloud_and_keys: VoiceCloudDependency,
+) -> dict:
+    """
+    Give the key of the cloud service that understands freely spoken
+    requests, or take it away with an empty one. A new key is tried
+    with the service first and refused when the service does not take
+    it. The key is never sent back to the page.
+    """
+
+    if voice is None or cloud_and_keys is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Voice commands did not start. See the backend log.",
+        )
+
+    cloud, keys = cloud_and_keys
+    key = body.key.strip()
+
+    if not key:
+        keys.remove()
+
+        return voice.status()
+
+    try:
+        cloud.check(key)
+    except CloudError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    keys.save(key)
 
     return voice.status()
 

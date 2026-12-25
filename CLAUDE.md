@@ -318,7 +318,9 @@ All application scheduling lives in Python threads, not cron or systemd timers.
 - The sound is recorded to RAM (`/dev/shm/home-automation/mics`), the
   last `keep_minutes` per module, as one Opus file a minute written by
   one ffmpeg per module (`MicRecorder`). Never write it to the system
-  drive, and never upload it.
+  drive, and never upload it. The one thing that leaves the house is
+  a spoken request to the appliance, the few seconds after its wake
+  phrase (see "Appliance and voice command rules").
 - Since 6 Dec 2026 the finished minutes are also copied to the USB
   disk, under `mics/<module>/YYYY/MM/DD/HH/` (`MicDiskCopy`, switch
   `disk_copy_enabled` in the tab). The copy only rides along with a
@@ -436,19 +438,44 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   update, the Restart button, the module restarting itself) keeps the
   outputs as they were.
 - The Pi does the listening (`VoiceService`), in the sound of the
-  modules that have outputs only. The recogniser is Vosk, on the Pi,
-  nothing sent anywhere; its model is fetched by
-  `scripts/install_voice.sh` into `runtime/voice-model`. It is told
-  the wake phrase and the commands and nothing else, so it cannot
-  write down what is said in the room. Do not make it listen to the
-  plain microphone modules, and do not store what it hears: the last
-  20 commands are kept in memory for the tab, nothing more.
+  modules that have outputs only. The recogniser is Vosk, on the Pi;
+  its model is fetched by `scripts/install_voice.sh` into
+  `runtime/voice-model`. It is told the wake phrase and the commands
+  and nothing else, so it cannot write down what is said in the room.
+  Do not make it listen to the plain microphone modules, and do not
+  store what it hears: the last 20 commands are kept in memory for
+  the tab, nothing more.
 - A command is "switch on", "turn on", "switch off" or "turn off" and
   the output's spoken name, after the wake phrase (in one breath, or
   within 8 seconds of it). The wake phrase (`wake_phrase`, "okay home"
   at first) and the names (`output_names` per module) are the owner's
   settings in the tab, in `runtime/mics.json`. Words the recogniser
-  does not know are refused when saving ("visd" is one).
+  does not know are refused when saving ("visd" is one). These fixed
+  sentences are understood by the Pi itself and never leave the house.
+- Since 25 Dec 2026 a request may also be spoken freely after the
+  wake phrase, in English, Hindi or both. The Pi cannot understand
+  that itself, so it sends the request to a cloud service, Google's
+  Gemini Decision 2 (`voice_cloud.py`). What is sent is the few
+  seconds after the wake phrase only, cut out by loudness
+  (`voice_clip.py`): never sound without the wake phrase, never a
+  plain microphone module's, nothing without a key or with "Understand
+  any wording" switched off in the tab (`voice_cloud_enabled`). Do not
+  widen what is sent, and do not send the wake phrase's detection to a
+  service: the room's sound would leave the house all day.
+- The service is asked two things, which output and what to do, and
+  the Pi acts only when both answers are sure enough (`SURE_ENOUGH`).
+  A wrong switch is worse than a request not acted on: do not lower
+  that without the owner asking.
+- The service's key is typed in the tab (`PUT /api/mics/voice/key`),
+  tried once, and kept in `runtime/voice_cloud_key.json` (mode 0600).
+  No address may send it back. Never print it, never ask for it in
+  chat, never commit it; the same goes for
+  `runtime/gemini_api_key.txt` on the Mac, which only
+  `tests/try_cloud_voice.py` reads.
+- The cloud service is a first step. The owner's hard requirement is
+  to understand the requests in the house later, on cheap hardware.
+  Keep the cloud part behind `CloudListener` so another listener can
+  take its place.
 - A module tells the Pi its outputs and switches (frame 6) and the Pi
   tells it "set an output" (frame 18); `mic_protocol.py`,
   `appliance.ino` and `tests/fake_mic_module.py` change together.
@@ -458,10 +485,14 @@ All application scheduling lives in Python threads, not cron or systemd timers.
   the owner asking.
 - Voice must never stop the backend or the microphones: without the
   package or the model the rest runs as before and the tab says what
-  is missing.
+  is missing. The same for the cloud service: it is asked from a
+  thread of its own, and without internet or with a refused key the
+  fixed sentences go on working.
 - `tests/check_voice.py` checks it on the Mac with a stand-in module
-  and a pretend recogniser. How well speech is recognised cannot be
-  checked from here: the owner tries it by speaking.
+  and a pretend recogniser, `tests/check_voice_cloud.py` the freely
+  spoken part with made-up sound and a pretend service; neither sends
+  anything. How well speech is recognised cannot be checked from
+  here: the owner tries it by speaking.
 
 ## Visitors list that is deliberate
 

@@ -723,14 +723,146 @@ himself. Decided so far:
 | After a restart that is no power cut the outputs stay as they were; after a power cut they follow the switches | The owner's rule of 22 Dec covers the power cut; keeping the state over a firmware update is the assistant's choice, so an update does not switch a room dark |
 | The appliance's sound is recorded like any room microphone module's | It is a module to the Pi; nothing was added to leave it out |
 
+| The enclosure is a base screwed to the wall and a flat cover screwed on, one wire opening on the right, the board on four corner blocks, holes in the cover over the microphone (owner, 25 Dec 2026, `docs/appliance-enclosure.md`). The owner's other tool draws the STL from the instruction there | Owner's design; the assistant set the sizes from his measurements and the printer's bed |
+
+| The enclosure is printed and the appliance is installed on the wall and works (owner, late Dec 2026) | Told by the owner |
+| Commands are to be spoken freely, "any way you want", with the wake phrase first (owner, 25 Dec 2026). The fixed sentences are too rigid | Owner's requirement after using it |
+| First with a free cloud service; the home's internet is always there | Owner's choice. He asked for the free services to be researched from their own pages, not from memory |
+| Hard requirement for later: a cheap way to run the AI model in the house, on cheap hardware | Owner. The assistant's estimate, not measured: the Pi 4 is too weak for it beside the cameras |
+| The wake phrase stays with Vosk on the Pi; only the few seconds after it would go to a cloud service | Assistant's proposal: otherwise the room's sound leaves the house all day and no free limit holds |
+
+### Free cloud services looked at (25 Dec 2026, from the providers' own pages)
+
+The job: a few seconds of speech in (English, Hindi or mixed), one of
+a list of commands out. About 100 commands a day at most.
+
+- **Google, Gemini Decision 2 (Decisions API)**: one call, sound plus
+  a list of 2 to 255 options in, the picked option with a confidence
+  out. Free: 200 requests a minute, 10,000 a day. Preview. Its page
+  does not name the spoken languages. On the free tier Google may use
+  what is sent to improve its products and people may review it.
+  India is served; no card is asked, some projects need a phone check.
+  The assistant's pick for a trial.
+- **Google, Gemini Transcribe 1**: sound to text; Hindi and mixed
+  speech are listed. Free: 30 a minute, 300 a day. A second step must
+  pick the command.
+- **Google, Gemini Flash models**: take sound and an instruction;
+  free, but the daily limits are shown only inside AI Studio.
+- **Groq**: Whisper (sound to text), then a chat model picks: two
+  calls. The free plan's limits could not be read from Groq's page;
+  the table that shows is 10 a minute and 100 a day, and every clip
+  counts as 10 seconds at least. Does not keep what is sent by
+  default.
+- **Cloudflare Workers AI**: Whisper, then a small chat model: two
+  calls. Free: 10,000 "neurons" a day, about 640 commands.
+- **OpenRouter**: one free model takes sound (NVIDIA Nemotron omni);
+  50 requests a day, 1,000 after buying 10 dollars of credit once.
+- **Azure Speech**: sound to text with Hindi, 5 hours a month free; a
+  second step must pick the command. Google Cloud Speech: 60 minutes
+  a month.
+- Not free: Mistral (no free API any more), Sarvam (100 rupees of
+  credit once, then 0.49 rupees a minute; made for mixed Hindi and
+  English), Bhashini (trials only). GitHub Models was shut on
+  30 Jul 2026. Wit.ai's pages could not be read.
+
+### Gemini Decision 2 tried from the Mac (25 Dec 2026)
+
+The owner chose it for a trial and made a free key (kept in
+`runtime/gemini_api_key.txt` on the Mac, git ignores it).
+`tests/try_cloud_voice.py` sends sound files with nine options (each
+output on and off, and "other") and ignores a pick under 0.7 sure.
+With the Mac's computer voices, freely phrased:
+
+- Hindi 8 of 8, mixed Hindi and English 6 of 6, sentences that are no
+  command 6 of 6 answered "other".
+- English 5 of 8 with the Indian-English voice; the misses all hold
+  the word "two", which that voice says unclearly (1 of 6 on "two"
+  sentences, the two other English voices 5 of 6). "The second fan"
+  is understood in every voice. One miss was a confident wrong pick
+  (light one for light two).
+- A call takes 0.5 to 1.4 seconds on a kept-open connection, usually
+  0.7 to 1.0, measured from the home's internet. Not the 0.12 to 0.17
+  Google's launch post names.
+- Fuller option descriptions (the other ways to say a thing, Hindi
+  words in Latin letters) raised mixed speech from 5 to 6 of 6.
+
+Not tried yet: the owner's own voice through the appliance's
+microphone, which is the test that counts.
+
+### Freely spoken commands, built 25 Dec 2026
+
+The owner stopped the trials and asked for it to be built and tried
+live on the Pi. Not on the Pi yet, and not tried in a real room.
+
+How it works:
+
+- Vosk on the Pi hears the wake phrase, as before. From then the Pi
+  follows the loudness of the module's sound: the request starts when
+  it gets louder than the room and ends after 0.7 seconds of quiet
+  (8 seconds at most; nobody speaking within 8 seconds ends the
+  waiting).
+- That stretch, with the wake phrase in front when it was said in one
+  breath, is made louder and sent to Gemini Decision 2 as one small
+  sound file. Nothing else leaves the house: no sound without the
+  wake phrase, none of the plain microphone modules, nothing while no
+  key is set or the switch in the tab is off.
+- The service is asked two things about the sound: which output (each
+  one, "all lights", "all fans", "everything", or "other") and what to
+  do (on, off, or "other"). The Pi acts only when both answers are at
+  least 0.6 sure.
+- One of the fixed sentences is still understood by the Pi itself and
+  is not sent.
+- The key is typed in the "Over" tab, tried once with the service,
+  and kept in `runtime/voice_cloud_key.json` (readable by the service
+  user only). It is never shown again.
+
+| Decision | Why |
+|---|---|
+| Build it now and try it live on the Pi (owner) | He did not want more trials on the Mac |
+| The fixed sentences stay and are done by the Pi | They work without internet and take 1 second. Assistant's choice |
+| Two questions (which, what) instead of one option per command | One question could not do "all fans"; one question per output switched the neighbour too. Assistant's choice, from the trials below |
+| "All lights", "all fans" and "everything" are understood; a kind is a word two or more names share | Came for free with the two questions. Assistant's choice |
+| Sure enough at 0.6 | 68 of 72 at 0.6 against 66 at 0.7, no more wrong ones. Assistant's choice |
+| Quiet for 0.7 seconds ends a request | A guess from the Mac trial; may need changing after the live test |
+| At most 20 requests a minute, and 6 seconds to wait for an answer | A fault must not use up the free limit or hang. Assistant's choice |
+| On by default, but nothing is sent until a key is saved | So a new drive sends nothing by itself |
+| The requests may be used by Google to improve its service (free tier) | Comes with the free tier the owner chose; said in the tab |
+
+The hard requirement from above stands: later the requests are to be
+understood in the house, on cheap hardware. The cloud is the first
+step only.
+
+Trials on the Mac before building, computer voices only:
+
+- Two questions, 72 sound files (English in three voices, Hindi,
+  mixed, groups, with and without the wake phrase in front, 15 that
+  are no command): 68 right at 0.6. No-command 15 of 15, groups 12 of
+  12. The misses are "light two" taken for light one and the unclear
+  "two" of one voice. Usual answer 0.75 s, slowest 1.2 s, about 600
+  tokens a request (the free limit is 50,000 a minute).
+- The whole path (real Vosk, the Pi's code, the real service), sound
+  fed at its real speed: 10 of 10, and 10 of 10 again with a quiet
+  microphone and noise. An output switched 1.7 to 2.4 seconds after
+  the last word; a fixed sentence takes 1.0 second.
+
+What may need changing after the live test: the loudness limits that
+find the start and end of a request (`voice_clip.py`), and the
+outputs' names: names that differ in more than "one" and "two" are
+understood better.
+
 Open, not decided: fan speed; the enclosure's material; whether the
 appliance's sound should be left out of the recording.
 
-Not known yet (25 Dec 2026): how well the commands are recognised from
-a real voice in the room, how much of the Pi's processor and memory
-the recogniser takes beside the cameras, and whether the outputs hold
-through a restart on the real board. Outputs 2 to 4, a fan and heat
-are not tried either.
+Tried by the owner on 25 Dec 2026: voice commands switch all four
+outputs on the mains, also spoken from the far side of the room; the
+four wall switches work. A 15 W LED bulb on a heavy output glows dimly
+when off, as expected from the damper (`docs/appliance-board.md`).
+
+Not known yet: how much of the Pi's processor and memory the
+recogniser takes beside the cameras, and whether the outputs hold
+through a restart on the real board. A fan and heat are not tried
+either. Next after the fan: the enclosure's 3D model; the owner wires
+the switch board himself.
 
 ## Decided against
 
